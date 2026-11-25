@@ -1,0 +1,131 @@
+import XCTest
+
+/// Smoke tests against the mock engine (simulator). They exercise navigation and every main screen.
+final class QwensaiUITests: XCTestCase {
+    var app: XCUIApplication!
+
+    override func setUp() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchEnvironment["QWENSAI_RESET"] = "1"
+        app.launch()
+    }
+
+    private func send(_ text: String) {
+        let field = app.textFields["Message Qwensai"].exists ? app.textFields["Message Qwensai"] : app.textViews.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap(); field.typeText(text)
+        app.buttons["Send"].tap()
+    }
+
+    func testSendRenderRegenerate() {
+        send("Explain ternary weights")
+        XCTAssertTrue(app.staticTexts["Running in the simulator with a mock engine."].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["Copy"].exists)                 // code block
+        XCTAssertTrue(app.staticTexts["PTQ1_0"].exists)           // table
+        app.buttons["Regenerate"].tap()
+        XCTAssertTrue(app.buttons["Stop"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Regenerate"].waitForExistence(timeout: 30))
+        send("And again")
+        XCTAssertTrue(app.buttons["Regenerate"].waitForExistence(timeout: 30))
+    }
+
+    func testStopMidReply() {
+        send("Explain ternary weights")
+        XCTAssertTrue(app.buttons["Stop"].waitForExistence(timeout: 5))
+        app.buttons["Stop"].tap()
+        XCTAssertTrue(app.buttons["Voice mode"].waitForExistence(timeout: 10))
+    }
+
+    func testCanvasPreview() {
+        send("Build a tiny HTML tip calculator")
+        XCTAssertTrue(app.buttons["Preview"].waitForExistence(timeout: 30))
+        app.buttons["Preview"].tap()
+        XCTAssertTrue(app.navigationBars["Canvas"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 10))
+        app.buttons["Code"].tap()
+        app.buttons["Done"].tap()
+    }
+
+    func testThinkingAndTools() {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Think'")).firstMatch.tap()
+        app.buttons["Balanced"].tap()
+        send("Please remind me to water the bonsai")
+        XCTAssertTrue(app.staticTexts["Creating reminder"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["Regenerate"].waitForExistence(timeout: 40))
+        XCTAssertTrue(app.staticTexts["Thought process"].firstMatch.exists)
+    }
+
+    func testChatListAndDelete() {
+        send("First chat")
+        XCTAssertTrue(app.buttons["Regenerate"].waitForExistence(timeout: 30))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars["Qwensai"].waitForExistence(timeout: 5))
+        let cell = app.staticTexts["First chat"]
+        XCTAssertTrue(cell.waitForExistence(timeout: 5))
+        cell.swipeLeft()
+        app.buttons["Delete"].tap()
+        XCTAssertFalse(app.staticTexts["First chat"].waitForExistence(timeout: 2))
+        app.buttons["New chat"].tap()
+        XCTAssertTrue(app.buttons["Voice mode"].waitForExistence(timeout: 5))
+    }
+
+    func testSettingsPersonaAndModelSheet() {
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["Settings"].tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'Bonsai 2.5 27B'")).firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Model"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Vision"].exists)
+        app.navigationBars["Model"].buttons["Done"].tap()
+        let list = app.collectionViews.firstMatch
+        for _ in 0..<6 where !app.buttons["New persona"].isHittable { list.swipeUp() }
+        app.buttons["New persona"].tap()
+        let name = app.textFields["Name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap(); name.typeText("Chef")
+        let editor = app.textViews.firstMatch
+        editor.tap(); editor.typeText("You are a chef.")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.staticTexts["Chef"].waitForExistence(timeout: 5))
+        for _ in 0..<3 where !app.buttons["Delete all chats"].isHittable { list.swipeUp() }
+        XCTAssertTrue(app.buttons["Delete all chats"].exists)
+        app.navigationBars["Settings"].buttons["Done"].tap()
+    }
+
+    func testAskURLOpensNewChatNotTheCurrentOne() {
+        send("First chat")
+        XCTAssertTrue(app.buttons["Regenerate"].waitForExistence(timeout: 30))
+        app.open(URL(string: "qwensai://ask?q=Second%20question")!)
+        XCTAssertTrue(app.navigationBars["Second question"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["Regenerate"].waitForExistence(timeout: 30))
+        XCTAssertFalse(app.staticTexts["First chat"].exists)       // the old chat's message is not on this screen
+        XCTAssertEqual(app.buttons.matching(identifier: "Regenerate").count, 1)
+    }
+
+    func testContextOverflowTrimsAndStillAnswers() {
+        app.terminate()
+        app.launchEnvironment["QWENSAI_MOCK_CTX"] = "4500"
+        app.launch()
+        for i in 1...5 {
+            send("Message number \(i)")
+            XCTAssertTrue(app.buttons["Regenerate"].waitForExistence(timeout: 30), "no reply to message \(i)")
+        }
+        XCTAssertTrue(app.descendants(matching: .any)["Older messages trimmed from context"].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    func testVoiceModeOpensAndCloses() {
+        addUIInterruptionMonitor(withDescription: "permissions") { alert in
+            for label in ["Allow", "OK", "Allow While Using App"] where alert.buttons[label].exists { alert.buttons[label].tap(); return true }
+            return false
+        }
+        app.buttons["Voice mode"].tap()
+        let close = app.buttons["Close voice mode"]
+        XCTAssertTrue(close.waitForExistence(timeout: 8))
+        for _ in 0..<4 where close.exists {
+            if close.isHittable { close.tap() } else { app.tap() }
+            if app.buttons["Voice mode"].waitForExistence(timeout: 3) { break }
+        }
+        XCTAssertTrue(app.buttons["Voice mode"].waitForExistence(timeout: 5))
+    }
+}

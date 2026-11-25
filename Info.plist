@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleDisplayName</key>
+	<string>Qwensai</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>local.bonsai.x7k2q</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>qwensai</string>
+			</array>
+		</dict>
+	</array>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Qwensai can read and add calendar events when you ask.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Take a photo to ask Qwensai about it.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>Qwensai can look up a contact when you ask about a person.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Qwensai can use your city when you ask about things nearby.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Dictate messages and talk to Qwensai in voice mode.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Save generated images to your photo library.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Qwensai can look at photos you choose, or your most recent photos when you ask.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Qwensai can read and create reminders when you ask.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Turn your speech into text for messages. Recognition runs on this iPhone when your language supports it.</string>
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>square.and.pencil</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>New Chat</string>
+			<key>UIApplicationShortcutItemType</key>
+			<string>local.bonsai.x7k2q.new</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>waveform</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Voice Mode</string>
+			<key>UIApplicationShortcutItemType</key>
+			<string>local.bonsai.x7k2q.voice</string>
+		</dict>
+	</array>
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>UILaunchScreen</key>
+	<dict/>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+</dict>
+</plist>

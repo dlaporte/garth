@@ -1,0 +1,364 @@
+import Foundation
+import llama
+
+struct SamplingParams: Codable, Equatable {
+    var temperature: Float = 0.7
+    var topP: Float = 0.8
+    var topK: Int32 = 20
+    var repeatPenalty: Float = 1.05
+    var maxTokens = 2048
+}
+
+enum EngineError: Error, CustomStringConvertible {
+    case notLoaded, loadFailed(String), decodeFailed(Int32), cancelled
+    case contextOverflow(needed: Int, size: Int)
+    case vision(String)
+    var description: String {
+        switch self {
+        case .notLoaded: return "The model is not loaded."
+        case .loadFailed(let m): return "Could not load the model: \(m)"
+        case .decodeFailed(let rc): return "The model ran out of GPU memory or hit an error while processing (code \(rc)). It will reload on your next message; if this repeats, choose a smaller context window in Settings."
+        case .cancelled: return "Stopped."
+        case .contextOverflow(let n, let s): return "The conversation (\(n) tokens) no longer fits in the \(s)-token context."
+        case .vision(let m): return "Image input failed: \(m)"
+        }
+    }
+}
+
+func engineLog(_ s: String) { print("QWENSAI " + s); fflush(stdout) }
+
+/// Thin, single-threaded wrapper over PrismML's llama.cpp build. Call from one serial queue.
+///
+/// Bonsai 2.5 has recurrent-state layers, so its memory cannot be rewound to an arbitrary
+/// point. The engine therefore only ever appends: when a request extends what is already in
+/// memory it decodes just the new turns, otherwise it clears and re-reads everything.
+final class LlamaEngine {
+    private var model: OpaquePointer?
+    private var ctx: OpaquePointer?
+    private var vocab: OpaquePointer?
+    private var mctx: OpaquePointer?
+    private var batch = llama_batch()
+    private var batchCapacity: Int32 = 0
+
+    private(set) var nCtx: Int32 = 0
+    private var nPast: Int32 = 0             // next position
+    private var nCells: Int32 = 0            // memory cells in use (differs from nPast after images)
+    private var committed: [String] = []     // keys of segments fully in memory
+    private var pendingGen: UUID?            // generation sitting after `committed` (assistant turn not yet closed)
+    private var memoryDirty = false
+    private var mmprojPath: String?
+    private var compact = false
+
+    /// Checked between batches and tokens; set from any thread.
+    var cancelFlag = false
+    var isLoaded: Bool { ctx != nil }
+    var contextUsed: Int { Int(nCells) }
+    var visionAvailable: Bool { mmprojPath != nil }
+
+    private static let backend: Void = {
+        llama_log_set({ level, text, _ in
+            // keep the console readable: warnings and errors only
+            if let text, level.rawValue >= 3 || ProcessInfo.processInfo.environment["QWENSAI_VERBOSE"] == "1" { fputs(text, stdout) }
+        }, nil)
+        llama_backend_init()
+    }()
+
+    func load(modelPath: String, mmprojPath: String?, nCtx: Int32, nGpuLayers: Int32 = 99, nBatch: Int32 = 32, compactCache: Bool = false) throws {
+        _ = LlamaEngine.backend
+        unload()
+        var mp = llama_model_default_params()
+        mp.n_gpu_layers = nGpuLayers
+        mp.load_mode = LLAMA_LOAD_MODE_MMAP
+        mp.load_mtp = false
+        guard let m = llama_model_load_from_file(modelPath, mp) else { throw EngineError.loadFailed("llama_model_load_from_file returned null") }
+        model = m
+        vocab = llama_model_get_vocab(m)
+        var cp = llama_context_default_params()
+        cp.n_ctx = UInt32(nCtx)
+        cp.n_batch = UInt32(nBatch)
+        cp.n_ubatch = UInt32(nBatch)
+        if compactCache { cp.type_k = GGML_TYPE_Q4_0; cp.type_v = GGML_TYPE_Q4_0 }   // 4-bit attention cache: ~3.5x smaller
+        guard let c = llama_init_from_model(m, cp) else {
+            llama_model_free(m); model = nil
+            throw EngineError.loadFailed("could not create a \(nCtx)-token context (not enough memory?)")
+        }
+        ctx = c
+        self.nCtx = Int32(llama_n_ctx(c))
+        batchCapacity = nBatch
+        batch = llama_batch_init(nBatch, 0, 1)
+        self.mmprojPath = mmprojPath
+        compact = compactCache
+        resetMemory()
+    }
+
+    func unload() {
+        if let mctx { mtmd_free(mctx) }
+        if batchCapacity > 0 { llama_batch_free(batch); batchCapacity = 0 }
+        if let ctx { llama_free(ctx) }
+        if let model { llama_model_free(model) }
+        mctx = nil; ctx = nil; model = nil; vocab = nil
+        nPast = 0; nCells = 0; committed = []; pendingGen = nil
+    }
+
+    deinit { unload() }
+
+    func resetMemory() {
+        if let ctx { llama_memory_clear(llama_get_memory(ctx), true) }
+        nPast = 0; nCells = 0; committed = []; pendingGen = nil; memoryDirty = false
+    }
+
+    // MARK: tokens
+
+    func tokenize(_ text: String, special: Bool = true) -> [llama_token] {
+        guard let vocab else { return [] }
+        let utf8 = Array(text.utf8)
+        if utf8.isEmpty { return [] }
+        var toks = [llama_token](repeating: 0, count: utf8.count + 8)
+        let n = utf8.withUnsafeBufferPointer { p in
+            p.baseAddress!.withMemoryRebound(to: CChar.self, capacity: utf8.count) {
+                llama_tokenize(vocab, $0, Int32(utf8.count), &toks, Int32(toks.count), false, special)
+            }
+        }
+        return n > 0 ? Array(toks.prefix(Int(n))) : []
+    }
+
+    func countTokens(_ text: String) -> Int { tokenize(text).count }
+
+    private func piece(_ tok: llama_token) -> [UInt8] {
+        var buf = [CChar](repeating: 0, count: 128)
+        var n = llama_token_to_piece(vocab, tok, &buf, 128, 0, true)
+        if n < 0 { buf = [CChar](repeating: 0, count: Int(-n)); n = llama_token_to_piece(vocab, tok, &buf, -n, 0, true) }
+        return n > 0 ? buf.prefix(Int(n)).map { UInt8(bitPattern: $0) } : []
+    }
+
+    private func decode(_ toks: [llama_token], logitsLast: Bool, progress: ((Int) -> Void)? = nil) throws {
+        guard let ctx else { throw EngineError.notLoaded }
+        var i = 0
+        while i < toks.count {
+            if cancelFlag { memoryDirty = true; throw EngineError.cancelled }
+            let n = min(Int(batchCapacity), toks.count - i)
+            for j in 0..<n {
+                batch.token[j] = toks[i + j]
+                batch.pos[j] = nPast + Int32(j)
+                batch.n_seq_id[j] = 1
+                batch.seq_id[j]![0] = 0
+                batch.logits[j] = 0
+            }
+            if logitsLast && i + n == toks.count { batch.logits[n - 1] = 1 }
+            batch.n_tokens = Int32(n)
+            let rc = llama_decode(ctx, batch)
+            if rc != 0 { memoryDirty = true; throw EngineError.decodeFailed(rc) }
+            nPast += Int32(n); nCells += Int32(n); i += n
+            progress?(n)
+        }
+    }
+
+    // MARK: vision
+
+    private func ensureVision() throws -> OpaquePointer {
+        if let mctx { return mctx }
+        guard let path = mmprojPath, let model else { throw EngineError.vision("the vision file is not installed") }
+        var p = mtmd_context_params_default()
+        p.use_gpu = true
+        p.print_timings = false
+        p.warmup = false
+        guard let m = mtmd_init_from_file(path, model, p) else { throw EngineError.vision("could not load the vision file") }
+        mctx = m
+        return m
+    }
+
+    /// A segment prepared for decoding: plain tokens, or vision chunks.
+    private enum Prepared {
+        case tokens([llama_token])
+        case chunks(OpaquePointer, count: Int)   // count = memory cells used
+        var count: Int { switch self { case .tokens(let t): return t.count; case .chunks(_, let c): return c } }
+    }
+
+    private func prepare(_ seg: Segment) throws -> Prepared {
+        if seg.images.isEmpty { return .tokens(tokenize(seg.text)) }
+        let m = try ensureVision()
+        var bitmaps: [OpaquePointer?] = []
+        defer { for b in bitmaps { if let b { mtmd_bitmap_free(b) } } }
+        for d in seg.images {
+            let w = d.withUnsafeBytes { raw in
+                mtmd_helper_bitmap_init_from_buf(m, raw.bindMemory(to: UInt8.self).baseAddress, d.count, false, mtmd_helper_init_opt_default())
+            }
+            guard let b = w.bitmap else { throw EngineError.vision("unreadable image") }
+            bitmaps.append(b)
+        }
+        guard let chunks = mtmd_input_chunks_init() else { throw EngineError.vision("out of memory") }
+        let rc: Int32 = seg.text.withCString { cs in
+            var t = mtmd_input_text(text: cs, text_len: strlen(cs), add_special: false, parse_special: true)
+            return bitmaps.withUnsafeBufferPointer { bp in
+                mtmd_tokenize(m, chunks, &t, bp.baseAddress, bp.count)
+            }
+        }
+        if rc != 0 { mtmd_input_chunks_free(chunks); throw EngineError.vision("tokenize failed (\(rc))") }
+        return .chunks(chunks, count: Int(mtmd_helper_get_n_tokens(chunks)))
+    }
+
+    private func free(_ p: [Prepared]) { for x in p { if case .chunks(let c, _) = x { mtmd_input_chunks_free(c) } } }
+
+    // MARK: generation
+
+    /// Brings the model's memory in line with `segments` (the last one being the generation prompt),
+    /// then generates. `onProgress` reports prompt reading (0...1); `onPiece` streams raw output text.
+    func generate(segments: [Segment], genID: UUID, params: SamplingParams,
+                  onProgress: @escaping (Double) -> Void, onPiece: (String) -> Void) throws -> GenStats {
+        guard let ctx, let vocab else { throw EngineError.notLoaded }
+        cancelFlag = false
+        var stats = GenStats()
+        stats.contextSize = Int(nCtx)
+        let t0 = Date()
+
+        // 1. Work out how much of the request is already in memory.
+        var start = 0
+        var closeAssistant = false
+        if !memoryDirty, segments.count > committed.count,
+           zip(committed, segments).allSatisfy({ $0 == $1.key }) {
+            start = committed.count
+            if let pg = pendingGen {
+                if segments[start].genID == pg, start + 1 < segments.count { closeAssistant = true; start += 1 }
+                else { start = -1 }
+            }
+        } else { start = -1 }
+        if start < 0 { resetMemory(); start = 0 }
+        if start == 0, nPast == 0, segments.count > 1, segments[0].isSystem, restorePrefix(segments[0]) { start = 1 }
+        let cachePrefix = start == 0 && nPast == 0 && segments.count > 1 && segments[0].isSystem
+
+        // 2. Tokenise what is new and make sure it fits.
+        let fresh = Array(segments[start...])
+        var prepared: [Prepared] = []
+        defer { free(prepared) }
+        for s in fresh { prepared.append(try prepare(s)) }
+        let closing = closeAssistant ? tokenize("<|im_end|>\n") : []
+        let newCount = prepared.reduce(closing.count) { $0 + $1.count }
+        // Leave room for a real reply, so a turn is trimmed before it would be cut short.
+        let reserve = min(params.maxTokens, 640, Int(nCtx) / 4)
+        if Int(nCells) + newCount + reserve > Int(nCtx) {
+            throw EngineError.contextOverflow(needed: Int(nCells) + newCount + reserve, size: Int(nCtx))
+        }
+
+        // 3. Decode it.
+        var done = 0
+        let tick: (Int) -> Void = { n in done += n; onProgress(min(1, Double(done) / Double(max(1, newCount)))) }
+        if closeAssistant {
+            try decode(closing, logitsLast: false, progress: tick)
+            committed.append(segments[start - 1].key)
+            pendingGen = nil
+        }
+        for (i, p) in prepared.enumerated() {
+            let last = i == prepared.count - 1
+            switch p {
+            case .tokens(let t):
+                try decode(t, logitsLast: last, progress: tick)
+            case .chunks(let c, let n):
+                if cancelFlag { memoryDirty = true; throw EngineError.cancelled }
+                var newPast = nPast
+                let rc = mtmd_helper_eval_chunks(try ensureVision(), ctx, c, nPast, 0, batchCapacity, last, &newPast)
+                if rc != 0 { memoryDirty = true; throw EngineError.decodeFailed(rc) }
+                nPast = newPast; nCells += Int32(n)
+                tick(n)
+            }
+            if !last { committed.append(fresh[i].key) }
+            if i == 0 && cachePrefix { savePrefix(fresh[0]) }
+        }
+        pendingGen = genID
+        llama_synchronize(ctx)
+        stats.promptTokens = Int(nCells)
+        stats.newPromptTokens = newCount
+        stats.promptSeconds = Date().timeIntervalSince(t0)
+
+        // 4. Sample.
+        let chain = llama_sampler_chain_init(llama_sampler_chain_default_params())!
+        defer { llama_sampler_free(chain) }
+        if params.repeatPenalty != 1 {
+            llama_sampler_chain_add(chain, llama_sampler_init_penalties(llama_vocab_n_tokens(vocab), 128, params.repeatPenalty, 0, 0))
+        }
+        if params.temperature <= 0.01 {
+            llama_sampler_chain_add(chain, llama_sampler_init_greedy())
+        } else {
+            llama_sampler_chain_add(chain, llama_sampler_init_top_k(params.topK))
+            llama_sampler_chain_add(chain, llama_sampler_init_top_p(params.topP, 1))
+            llama_sampler_chain_add(chain, llama_sampler_init_temp(params.temperature))
+            llama_sampler_chain_add(chain, llama_sampler_init_dist(UInt32.random(in: 0..<UInt32.max)))
+        }
+
+        let t1 = Date()
+        var pending = [UInt8]()
+        var text = ""
+        stats.stop = "length"
+        while stats.tokens < params.maxTokens {
+            if cancelFlag { stats.stop = "cancelled"; break }
+            if nCells + 4 >= nCtx { stats.stop = "context"; break }
+            let tok = llama_sampler_sample(chain, ctx, -1)
+            if llama_vocab_is_eog(vocab, tok) { stats.stop = "eos"; break }
+            pending += piece(tok)
+            if let s = String(bytes: pending, encoding: .utf8) {
+                pending.removeAll(); text += s; onPiece(s)
+            } else if pending.count > 16 { pending.removeAll() }
+            try decode([tok], logitsLast: true)
+            stats.tokens += 1
+            if text.hasSuffix("</tool_call>") { stats.stop = "tool"; break }
+        }
+        stats.seconds = Date().timeIntervalSince(t1)
+        stats.contextUsed = Int(nCells)
+        return stats
+    }
+
+    // MARK: system-prompt cache
+    // Reading a long system prompt (tools, persona) costs tens of seconds, so its memory state is
+    // saved once and restored for every later chat that starts with the same text.
+
+    var cacheDirectory: URL?
+    static var restoreEnabled = ProcessInfo.processInfo.environment["QWENSAI_RESTORE"] == "1"
+    private let minCacheTokens = 150
+
+    private func cacheURL(_ seg: Segment) -> URL? {
+        cacheDirectory?.appendingPathComponent("prefix-\(seg.key)-\(nCtx)-\(compact ? "q4" : "f16").state")
+    }
+
+    private func savePrefix(_ seg: Segment) {
+        guard let ctx, let url = cacheURL(seg), nPast >= minCacheTokens else { return }
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let marker = [llama_token](repeating: 0, count: Int(nPast))
+        let n = llama_state_seq_save_file(ctx, url.path, 0, marker, marker.count)
+        engineLog("prefix cache save: bytes \(n) tokens \(marker.count)")
+        if n == 0 { try? FileManager.default.removeItem(at: url) }
+    }
+
+    private func restorePrefix(_ seg: Segment) -> Bool {
+        // Restoring worked on the Mac but a restored session produced no reply on the iPhone (2026-11-25),
+        // so it is off unless explicitly enabled. The launch-time warm-up still pre-reads the prompt.
+        guard LlamaEngine.restoreEnabled else { return false }
+        guard let ctx, let url = cacheURL(seg), seg.images.isEmpty, FileManager.default.fileExists(atPath: url.path) else { return false }
+        var toks = [llama_token](repeating: 0, count: Int(nCtx))
+        var count = 0
+        let n = llama_state_seq_load_file(ctx, url.path, 0, &toks, toks.count, &count)
+        engineLog("prefix cache load: bytes \(n) tokens \(count)")
+        guard n > 0, count > 0 else {
+            try? FileManager.default.removeItem(at: url)
+            llama_memory_clear(llama_get_memory(ctx), true)
+            return false
+        }
+        nPast = Int32(count); nCells = Int32(count)
+        committed = [seg.key]
+        return true
+    }
+
+    /// Reads (or restores) a system prompt ahead of the first message so the user does not wait for it.
+    func warm(_ seg: Segment) throws {
+        guard ctx != nil, seg.isSystem, nPast == 0, committed.isEmpty else { return }
+        if restorePrefix(seg) { return }
+        cancelFlag = false
+        do { try decode(tokenize(seg.text), logitsLast: false) } catch { resetMemory(); throw error }
+        committed = [seg.key]
+        savePrefix(seg)
+    }
+
+    /// Experiment hook used by the test harness: can memory be rewound part-way?
+    func canRewind(to pos: Int32) -> Bool {
+        guard let ctx else { return false }
+        return llama_memory_seq_rm(llama_get_memory(ctx), 0, pos, -1)
+    }
+}

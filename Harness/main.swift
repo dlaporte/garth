@@ -1,0 +1,91 @@
+import Foundation
+
+// Mac test harness for the engine and prompt renderer. Usage: harness <model.gguf> <mmproj|-> <test> [image]
+let args = CommandLine.arguments
+let engine = LlamaEngine()
+let nctx = Int32(ProcessInfo.processInfo.environment["NCTX"] ?? "8192")!
+engine.cacheDirectory = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("qwensai-harness")
+try engine.load(modelPath: args[1], mmprojPath: args[2] == "-" ? nil : args[2], nCtx: nctx, nBatch: Int32(ProcessInfo.processInfo.environment["NBATCH"] ?? "256")!, compactCache: ProcessInfo.processInfo.environment["KVQ4"] != nil)
+print("loaded, ctx \(engine.nCtx)")
+
+let demoTools = [
+    ToolSpec(name: "get_calendar_events", description: "List the user's calendar events between two dates.",
+             params: [ToolParam(name: "start", description: "Start date, YYYY-MM-DD"), ToolParam(name: "end", description: "End date, YYYY-MM-DD")]),
+    ToolSpec(name: "create_reminder", description: "Create a reminder.",
+             params: [ToolParam(name: "title", description: "What to be reminded of"), ToolParam(name: "due", description: "ISO 8601 date-time", required: false)]),
+]
+
+func run(_ msgs: inout [Message], system: String = "", tools: [ToolSpec] = [], think: ThinkMode = .off,
+         images: [UUID: Data] = [:], maxTokens: Int = 300) throws {
+    let segs = PromptRenderer.render(system: system, tools: tools, think: think, messages: msgs) { images[$0.id] }
+    let gid = UUID()
+    var raw = ""
+    var p = SamplingParams(); p.maxTokens = maxTokens
+    let st = try engine.generate(segments: segs, genID: gid, params: p, onProgress: { _ in }, onPiece: { raw += $0 })
+    let parsed = PromptRenderer.parse(raw: raw, thinking: think != .off)
+    var m = Message(role: .assistant, content: parsed.content, reasoning: parsed.reasoning, toolCalls: parsed.toolCalls)
+    m.genID = gid
+    msgs.append(m)
+    print(String(format: "--- prompt: %d new of %d tok in %.2fs (%.0f tok/s) | gen: %d tok %.1f tok/s | stop=%@",
+                 st.newPromptTokens, st.promptTokens, st.promptSeconds,
+                 Double(st.newPromptTokens) / max(st.promptSeconds, 0.001), st.tokens, st.tokensPerSecond, st.stop))
+    if !parsed.reasoning.isEmpty { print("[thinking] \(parsed.reasoning.prefix(200))") }
+    print("[answer] \(parsed.content)")
+    for c in parsed.toolCalls { print("[tool_call] \(c.name) \(c.arguments)") }
+    if parsed.toolCalls.isEmpty && raw.contains("<tool_call>") { print("[raw] \(raw)") }
+}
+
+switch args[3] {
+case "chat":
+    var msgs = [Message(role: .user, content: "My dog is named Biscuit. Reply with just OK.")]
+    try run(&msgs)
+    msgs.append(Message(role: .user, content: "What is my dog's name? One word."))
+    try run(&msgs)                       // should decode only the new turn
+    msgs.append(Message(role: .user, content: "Spell it backwards."))
+    try run(&msgs, think: .low)          // think mode change keeps the prefix (no system text for .off/.medium)... low adds system -> full re-read
+    print("rewind possible: \(engine.canRewind(to: 10))")
+case "speed":
+    let filler = (0..<160).map { "Line \($0): the quick brown fox jumps over the lazy dog near the riverbank." }.joined(separator: "\n")
+    var msgs = [Message(role: .user, content: filler + "\n\nHow many lines are above? Answer with a number.")]
+    try run(&msgs, maxTokens: 20)
+case "tools":
+    var msgs = [Message(role: .user, content: "Remind me to water the bonsai tomorrow at 9am. Today is 2026-11-25.")]
+    try run(&msgs, system: "You are Qwensai, a helpful on-device assistant.", tools: demoTools)
+    if let call = msgs.last?.toolCalls.first {
+        msgs.append(Message(role: .tool, content: "{\"status\":\"created\",\"title\":\"\(call.arguments["title"] ?? "")\"}", toolName: call.name))
+        try run(&msgs, system: "You are Qwensai, a helpful on-device assistant.", tools: demoTools)
+    }
+    msgs.append(Message(role: .user, content: "Thanks. What is 12 times 12?"))
+    try run(&msgs, system: "You are Qwensai, a helpful on-device assistant.", tools: demoTools)
+case "vision":
+    let data = try Data(contentsOf: URL(fileURLWithPath: args[4]))
+    let att = Attachment(kind: .image, name: "photo.jpg")
+    var msgs = [Message(role: .user, content: "Describe this image in two sentences.", attachments: [att])]
+    try run(&msgs, images: [att.id: data])
+    msgs.append(Message(role: .user, content: "What colors stand out most?"))
+    try run(&msgs, images: [att.id: data])
+case "toolimage":
+    let data = try Data(contentsOf: URL(fileURLWithPath: args[4]))
+    let att = Attachment(kind: .image, name: "Photo 1")
+    var toggles = ToolToggles(); toggles.web = false
+    let tools = ToolCatalog.specs(toggles)
+    var msgs = [Message(role: .user, content: "What's in my most recent photo?"),
+                Message(role: .assistant, toolCalls: [ToolCall(name: "recent_photos", arguments: ["count": "1"])]),
+                Message(role: .tool, content: "\nPhoto 1: taken Wed 2026-11-25 09:14", toolName: "recent_photos", attachments: [att])]
+    try run(&msgs, system: "You are Qwensai.", tools: tools, images: [att.id: data])
+case "apptools":
+    let sys = "You are Qwensai, a thoughtful assistant that runs entirely on this iPhone. Be accurate, warm and concise. Use Markdown when it helps.\n\nToday is Wednesday, November 25, 2026. The user's time zone is America/New_York and locale is en_US."
+    var toggles = ToolToggles(); toggles.web = ProcessInfo.processInfo.environment["WEB"] != nil
+    let tools = ToolCatalog.specs(toggles)
+    let sysSeg = PromptRenderer.systemSegment(system: sys, tools: tools, think: .off)!
+    print("system prompt: \(engine.countTokens(sysSeg.text)) tokens, \(tools.count) tools")
+    for q in ["What's on my calendar tomorrow?", "Draw a watercolor bonsai at sunrise", "What's in my most recent photo?",
+              "What's Sam Rivera's phone number?", "Remember that I'm allergic to peanuts.", "Where am I right now?",
+              "Add lunch with Priya on Friday at 12:30 at Cafe Luna.", "Explain ternary neural networks in one sentence.", "hi"] {
+        print("\n>>> \(q)")
+        var msgs = [Message(role: .user, content: q)]
+        try run(&msgs, system: sys, tools: tools, maxTokens: 160)
+    }
+default: print("unknown test")
+}
+engine.unload()

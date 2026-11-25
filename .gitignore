@@ -1,0 +1,10 @@
+docs/superpowers/
+build/
+build-sim/
+model/
+vendor/
+snapshots/
+Harness/harness
+Harness/test.jpg
+*.xcodeproj
+.DS_Store

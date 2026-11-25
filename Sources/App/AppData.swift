@@ -1,0 +1,199 @@
+import Foundation
+import SwiftUI
+
+struct Persona: Codable, Identifiable, Equatable, Hashable {
+    var id = UUID()
+    var name: String
+    var symbol: String
+    var prompt: String
+    var builtIn = false
+
+    static let defaults: [Persona] = [
+        Persona(id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!, name: "Qwensai", symbol: "leaf.fill",
+                prompt: "You are Qwensai, a thoughtful assistant that runs entirely on this iPhone. Be accurate, warm and concise. Use Markdown when it helps.", builtIn: true),
+        Persona(id: UUID(uuidString: "00000000-0000-0000-0000-000000000002")!, name: "Coder", symbol: "chevron.left.forwardslash.chevron.right",
+                prompt: "You are an expert software engineer. Give correct, idiomatic code in fenced blocks with the language named, then a brief explanation. Point out edge cases.", builtIn: true),
+        Persona(id: UUID(uuidString: "00000000-0000-0000-0000-000000000003")!, name: "Writer", symbol: "pencil.line",
+                prompt: "You are a skilled editor and writing partner. Improve clarity, rhythm and tone while keeping the author's voice. Explain notable changes briefly.", builtIn: true),
+        Persona(id: UUID(uuidString: "00000000-0000-0000-0000-000000000004")!, name: "Tutor", symbol: "graduationcap.fill",
+                prompt: "You are a patient tutor. Explain step by step with simple examples, check understanding with a short question, and adapt to the learner's level.", builtIn: true),
+        Persona(id: UUID(uuidString: "00000000-0000-0000-0000-000000000005")!, name: "Translator", symbol: "globe",
+                prompt: "You are a translator. Translate the user's text into the language they ask for (default: English), preserving meaning and tone. Add a short note only when a phrase is ambiguous.", builtIn: true),
+        Persona(id: UUID(uuidString: "00000000-0000-0000-0000-000000000006")!, name: "Brief", symbol: "bolt.fill",
+                prompt: "Answer in as few words as possible. No preamble, no caveats unless essential.", builtIn: true),
+    ]
+}
+
+struct AppSettings: Codable, Equatable {
+    var contextSize = 8192
+    var sampling = SamplingParams()
+    var think: ThinkMode = .off
+    var tools = ToolToggles()
+    var toolsEnabled = true
+    var autoSpeak = false
+    var speechRate: Float = 0.5
+    var voiceID: String?
+    var haptics = true
+    var defaultPersona = Persona.defaults[0].id
+}
+
+struct ConversationMeta: Codable, Identifiable, Equatable, Hashable {
+    var id = UUID()
+    var title = "New chat"
+    var updated = Date()
+    var personaID: UUID
+    var pinned = false
+    var preview = ""
+}
+
+struct Conversation: Codable {
+    var meta: ConversationMeta
+    var messages: [Message] = []
+}
+
+/// Plain JSON files under Application Support. Small, inspectable, and saved after every turn.
+final class ChatStore {
+    static let shared = ChatStore()
+    let root: URL
+    let chatsDir: URL
+    let imagesDir: URL
+    let cacheDir: URL
+    private let enc: JSONEncoder = { let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601; return e }()
+    private let dec: JSONDecoder = { let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601; return d }()
+
+    init() {
+        let fm = FileManager.default
+        root = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Qwensai")
+        chatsDir = root.appendingPathComponent("chats")
+        imagesDir = root.appendingPathComponent("images")
+        cacheDir = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("prefix-cache")
+        for d in [chatsDir, imagesDir, cacheDir] { try? fm.createDirectory(at: d, withIntermediateDirectories: true) }
+    }
+
+    static var documents: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0] }
+
+    func load<T: Decodable>(_ name: String, as: T.Type) -> T? {
+        guard let d = try? Data(contentsOf: root.appendingPathComponent(name)) else { return nil }
+        return try? dec.decode(T.self, from: d)
+    }
+
+    func save<T: Encodable>(_ value: T, as name: String) {
+        if let d = try? enc.encode(value) { try? d.write(to: root.appendingPathComponent(name), options: .atomic) }
+    }
+
+    func loadConversation(_ id: UUID) -> Conversation? { load("chats/\(id.uuidString).json", as: Conversation.self) }
+    func saveConversation(_ c: Conversation) { save(c, as: "chats/\(c.meta.id.uuidString).json") }
+
+    func deleteConversation(_ id: UUID) {
+        if let c = loadConversation(id) {
+            for m in c.messages {
+                for a in m.attachments where a.kind == .image { deleteImage(a.id) }
+                for i in m.imageIDs { deleteImage(i) }
+            }
+        }
+        try? FileManager.default.removeItem(at: chatsDir.appendingPathComponent("\(id.uuidString).json"))
+    }
+
+    func imageURL(_ id: UUID) -> URL { imagesDir.appendingPathComponent("\(id.uuidString).jpg") }
+    func saveImage(_ data: Data, id: UUID) { try? data.write(to: imageURL(id), options: .atomic) }
+    func imageData(_ id: UUID) -> Data? { try? Data(contentsOf: imageURL(id)) }
+    func deleteImage(_ id: UUID) { try? FileManager.default.removeItem(at: imageURL(id)) }
+
+    /// Keeps the newest few system-prompt caches (each is ~170 MB).
+    func pruneCache(keep: Int = 3) {
+        let fm = FileManager.default
+        let files = (try? fm.contentsOfDirectory(at: cacheDir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        let sorted = files.sorted {
+            let a = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            let b = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            return a > b
+        }
+        for f in sorted.dropFirst(keep) { try? fm.removeItem(at: f) }
+    }
+}
+
+@MainActor
+final class AppModel: ObservableObject {
+    static let shared = AppModel()
+    let store = ChatStore.shared
+
+    @Published var settings: AppSettings { didSet { if settings != oldValue { store.save(settings, as: "settings.json") } } }
+    @Published var personas: [Persona] { didSet { store.save(personas.filter { !$0.builtIn }, as: "personas.json") } }
+    @Published var memories: [String] { didSet { store.save(memories, as: "memories.json") } }
+    @Published var chats: [ConversationMeta] { didSet { store.save(chats, as: "index.json") } }
+    /// A request from a Shortcut, quick action or URL waiting to be picked up by the UI.
+    @Published var pendingAsk: String?
+    @Published var pendingVoice = false
+
+    private var sessions: [UUID: ChatSession] = [:]
+
+    init() {
+        settings = store.load("settings.json", as: AppSettings.self) ?? AppSettings()
+        personas = Persona.defaults + (store.load("personas.json", as: [Persona].self) ?? [])
+        memories = store.load("memories.json", as: [String].self) ?? []
+        chats = store.load("index.json", as: [ConversationMeta].self) ?? []
+        pendingAsk = ProcessInfo.processInfo.environment["QWENSAI_ASK"]   // test hook
+        if let c = ProcessInfo.processInfo.environment["QWENSAI_NCTX"].flatMap({ Int($0) }) { settings.contextSize = c }   // test hook
+        if ProcessInfo.processInfo.environment["QWENSAI_TOOLS"] == "1" { settings.toolsEnabled = true }
+        if ProcessInfo.processInfo.environment["QWENSAI_RESET"] != nil {   // UI tests start clean
+            for c in chats { store.deleteConversation(c.id) }
+            chats = []; settings = AppSettings(); memories = []; personas = Persona.defaults
+        }
+    }
+
+    func persona(_ id: UUID) -> Persona { personas.first { $0.id == id } ?? Persona.defaults[0] }
+
+    var sortedChats: [ConversationMeta] {
+        chats.sorted { ($0.pinned ? 1 : 0, $0.updated) > ($1.pinned ? 1 : 0, $1.updated) }
+    }
+
+    func newChat(persona: UUID? = nil) -> ConversationMeta {
+        let m = ConversationMeta(personaID: persona ?? settings.defaultPersona)
+        chats.append(m)
+        store.saveConversation(Conversation(meta: m))
+        return m
+    }
+
+    func session(for meta: ConversationMeta) -> ChatSession {
+        if let s = sessions[meta.id] { return s }
+        let conv = store.loadConversation(meta.id) ?? Conversation(meta: meta)
+        let s = ChatSession(app: self, conversation: conv)
+        sessions[meta.id] = s
+        return s
+    }
+
+    func update(_ meta: ConversationMeta) {
+        if let i = chats.firstIndex(where: { $0.id == meta.id }) { chats[i] = meta } else { chats.append(meta) }
+    }
+
+    func delete(_ meta: ConversationMeta) {
+        sessions[meta.id]?.stop()
+        sessions[meta.id] = nil
+        chats.removeAll { $0.id == meta.id }
+        store.deleteConversation(meta.id)
+    }
+
+    func deleteEmptyChats(except keep: UUID? = nil) {
+        for c in chats where c.preview.isEmpty && c.id != keep && sessions[c.id]?.messages.isEmpty != false { delete(c) }
+    }
+
+    func stopAll() { for s in sessions.values { s.stop() }; EngineService.shared.cancel() }
+
+    func prewarm() {
+        let p = persona(settings.defaultPersona)
+        let tools = settings.toolsEnabled ? ToolCatalog.specs(settings.tools) : []
+        EngineService.shared.prewarm(context: settings.contextSize,
+                                     system: PromptRenderer.systemSegment(system: systemPrompt(for: p), tools: tools, think: settings.think))
+    }
+
+    /// System prompt = persona + stable context. Date is day-granular so the cached prefix survives the day.
+    func systemPrompt(for persona: Persona) -> String {
+        var s = persona.prompt
+        let f = DateFormatter(); f.dateFormat = "EEEE, MMMM d, yyyy"
+        s += "\n\nToday is \(f.string(from: Date())). The user's time zone is \(TimeZone.current.identifier) and locale is \(Locale.current.identifier)."
+        if settings.toolsEnabled && settings.tools.memory && !memories.isEmpty {
+            s += "\n\nThings the user asked you to remember:\n" + memories.map { "- \($0)" }.joined(separator: "\n")
+        }
+        return s
+    }
+}

@@ -1,0 +1,493 @@
+import SwiftUI
+import PhotosUI
+import PDFKit
+import UniformTypeIdentifiers
+import Photos
+
+struct ChatView: View {
+    @ObservedObject var session: ChatSession
+    @EnvironmentObject var app: AppModel
+    @ObservedObject var engine = EngineService.shared
+    @ObservedObject var dictation = Dictation.shared
+    @ObservedObject var speaker = Speaker.shared
+
+    @State private var draft = ""
+    @State private var pending: [Attachment] = []
+    @State private var showPhotos = false
+    @State private var photoItems: [PhotosPickerItem] = []
+    @State private var showCamera = false
+    @State private var showFiles = false
+    @State private var showVoice = false
+    @State private var showSetup = false
+    @State private var notice: String?
+    @State private var viewer: ViewerImage?
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 18) {
+                        if session.messages.isEmpty { EmptyChat(persona: session.persona) { draft = $0; focused = true } }
+                        if session.trimmedCount > 0 {
+                            Label("Earlier messages no longer fit in the context window and are not seen by the model.", systemImage: "scissors")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        ForEach(session.messages) { m in
+                            MessageRow(message: m, session: session, isLast: m.id == session.messages.last?.id) { viewer = ViewerImage(id: $0) }
+                                .id(m.id)
+                        }
+                        Color.clear.frame(height: 1).id("bottom")
+                    }
+                    .padding(.horizontal).padding(.top, 12)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of: session.messages.last?.content) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
+                .onChange(of: session.messages.last?.reasoning) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
+                .onChange(of: session.messages.count) { _, _ in withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
+                .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
+            }
+            statusBar
+            composer
+        }
+        .navigationTitle(session.meta.title).navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { chatMenu } }
+        .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: 3, matching: .images)
+        .onChange(of: photoItems) { _, items in Task { await addPhotos(items) } }
+        .fullScreenCover(isPresented: $showCamera) { CameraPicker { addImage($0) }.ignoresSafeArea() }
+        .fileImporter(isPresented: $showFiles, allowedContentTypes: [.pdf, .plainText, .text, .sourceCode, .json, .commaSeparatedText, .image], allowsMultipleSelection: false) { addFile($0) }
+        .fullScreenCover(isPresented: $showVoice) { VoiceModeView(session: session) }
+        .sheet(isPresented: $showSetup) { ModelSetupView() }
+        .sheet(item: $viewer) { ImageViewer(id: $0.id) }
+        .alert("Qwensai", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) { Button("OK") {} } message: { Text(notice ?? "") }
+        .onChange(of: dictation.transcript) { _, t in if dictation.listening && !showVoice { draft = t } }
+        .onAppear { consumePending() }
+        .onChange(of: app.pendingVoice) { _, _ in consumePending() }
+        .onDisappear { if dictation.listening { dictation.stop() } }
+    }
+
+    private func consumePending() {
+        if let q = app.pendingAsk, ProcessInfo.processInfo.environment["QWENSAI_TESTIMAGE"] != nil {
+            // test hook: attach a generated picture (three coloured shapes and the number 42)
+            app.pendingAsk = nil
+            let img = UIGraphicsImageRenderer(size: CGSize(width: 640, height: 480)).image { c in
+                UIColor.systemTeal.setFill(); c.fill(CGRect(x: 0, y: 0, width: 640, height: 480))
+                UIColor.systemRed.setFill(); c.cgContext.fillEllipse(in: CGRect(x: 60, y: 120, width: 200, height: 200))
+                UIColor.systemYellow.setFill(); c.fill(CGRect(x: 360, y: 140, width: 200, height: 160))
+                ("42" as NSString).draw(at: CGPoint(x: 270, y: 330), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 96), .foregroundColor: UIColor.white])
+            }
+            addImage(img)
+            let atts = pending; pending = []
+            session.send(q, attachments: atts)
+            return
+        }
+        if let q = app.pendingAsk { app.pendingAsk = nil; session.send(q) }
+        if app.pendingVoice { app.pendingVoice = false; showVoice = true }
+    }
+
+    // MARK: status
+
+    @ViewBuilder private var statusBar: some View {
+        if engine.state == .missingModel {
+            Button { showSetup = true } label: {
+                Label("The model is not on this iPhone yet. Tap to set it up.", systemImage: "arrow.down.circle.fill")
+                    .font(.footnote).frame(maxWidth: .infinity).padding(10)
+                    .background(Color.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 12))
+            }.padding(.horizontal).padding(.top, 6)
+        }
+        if let e = session.error {
+            HStack(alignment: .top) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                Text(e).font(.footnote)
+                Spacer()
+                Button { session.error = nil } label: { Image(systemName: "xmark") }.foregroundStyle(.secondary)
+            }.padding(10).background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12)).padding(.horizontal).padding(.top, 6)
+        }
+        if session.generating, !session.phase.isEmpty {
+            HStack(spacing: 8) {
+                if let p = session.progress { ProgressView(value: p).frame(width: 90); Text("\(session.phase) \(Int(p * 100))%") }
+                else { ProgressView().controlSize(.small); Text(session.phase) }
+                Spacer()
+            }.font(.caption).foregroundStyle(.secondary).padding(.horizontal).padding(.top, 6)
+        }
+    }
+
+    // MARK: composer
+
+    private var composer: some View {
+        VStack(spacing: 8) {
+            if !pending.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(pending) { a in
+                            AttachmentChip(attachment: a) { pending.removeAll { $0.id == a.id }; if a.kind == .image { app.store.deleteImage(a.id) } }
+                        }
+                    }
+                }
+            }
+            HStack(alignment: .bottom, spacing: 8) {
+                Menu {
+                    Button { requireVision { showPhotos = true } } label: { Label("Photo Library", systemImage: "photo.on.rectangle") }
+                    Button { requireVision { showCamera = true } } label: { Label("Take Photo", systemImage: "camera") }
+                    Button { showFiles = true } label: { Label("PDF or Text File", systemImage: "doc.text") }
+                    Button { if let s = UIPasteboard.general.string { draft += s } } label: { Label("Paste", systemImage: "doc.on.clipboard") }
+                } label: {
+                    Image(systemName: "plus").font(.system(size: 17, weight: .semibold)).frame(width: 36, height: 36)
+                        .background(Theme.bubble, in: Circle())
+                }.accessibilityLabel("Add attachment")
+                HStack(alignment: .bottom, spacing: 4) {
+                    TextField(dictation.listening ? "Listening…" : "Message Qwensai", text: $draft, axis: .vertical)
+                        .lineLimit(1...6).focused($focused).padding(.vertical, 8).padding(.leading, 12)
+                    Button {
+                        if dictation.listening { dictation.stop() } else { dictation.onSilence = nil; Task { await dictation.start() } }
+                    } label: {
+                        Image(systemName: dictation.listening ? "waveform.circle.fill" : "mic")
+                            .font(.system(size: 18)).foregroundStyle(dictation.listening ? .red : .secondary)
+                            .symbolEffect(.pulse, isActive: dictation.listening)
+                            .frame(width: 34, height: 36)
+                    }.accessibilityLabel(dictation.listening ? "Stop dictation" : "Dictate")
+                }
+                .background(Theme.bubble, in: RoundedRectangle(cornerRadius: 20))
+                if session.generating {
+                    Button { session.stop() } label: {
+                        Image(systemName: "stop.fill").font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
+                            .frame(width: 36, height: 36).background(Color.red.opacity(0.85), in: Circle())
+                    }.accessibilityLabel("Stop")
+                } else if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pending.isEmpty {
+                    Button { showVoice = true } label: {
+                        Image(systemName: "waveform").font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
+                            .frame(width: 36, height: 36).background(Theme.gradient, in: Circle())
+                    }.disabled(engine.state == .missingModel).accessibilityLabel("Voice mode")
+                } else {
+                    Button { submit() } label: {
+                        Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(.white)
+                            .frame(width: 36, height: 36).background(Theme.gradient, in: Circle())
+                    }.disabled(engine.state == .missingModel).accessibilityLabel("Send")
+                }
+            }
+            HStack(spacing: 8) {
+                Menu {
+                    Picker("Thinking", selection: $app.settings.think) { ForEach(ThinkMode.allCases) { Text($0.label).tag($0) } }
+                } label: { Chip(icon: "brain", text: "Think: \(app.settings.think.label)", on: app.settings.think != .off) }
+                Button { app.settings.toolsEnabled.toggle() } label: { Chip(icon: "wrench.and.screwdriver", text: "Tools", on: app.settings.toolsEnabled) }
+                if session.temporary { Chip(icon: "eye.slash", text: "Temporary", on: true) }
+                if session.trimmedCount > 0 { Chip(icon: "scissors", text: "Trimmed", on: false).accessibilityLabel("Older messages trimmed from context") }
+                Spacer()
+                if let s = session.messages.last(where: { $0.stats != nil })?.stats {
+                    Text("\(s.contextUsed)/\(s.contextSize)").font(.caption2.monospacedDigit()).foregroundStyle(.tertiary)
+                }
+            }
+        }
+        .padding(.horizontal).padding(.top, 8).padding(.bottom, 8)
+        .background(.bar)
+    }
+
+    private func submit() {
+        if dictation.listening { dictation.stop() }
+        let text = draft, atts = pending
+        draft = ""; pending = []; photoItems = []
+        if app.settings.haptics { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+        session.send(text, attachments: atts)
+    }
+
+    private func requireVision(_ go: () -> Void) {
+        if engine.visionAvailable { go() } else { notice = "Image input needs the vision file (630 MB). Add it from Settings > Model." }
+    }
+
+    // MARK: attachments
+
+    private func addImage(_ image: UIImage) {
+        guard let data = ImagePrep.jpeg(image) else { return }
+        let a = Attachment(kind: .image, name: "Image")
+        app.store.saveImage(data, id: a.id)
+        pending.append(a)
+    }
+
+    private func addPhotos(_ items: [PhotosPickerItem]) async {
+        for item in items {
+            if let d = try? await item.loadTransferable(type: Data.self), let img = UIImage(data: d) { addImage(img) }
+        }
+        photoItems = []
+    }
+
+    private func addFile(_ result: Result<[URL], Error>) {
+        guard case .success(let urls) = result, let url = urls.first else { return }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        if let type = UTType(filenameExtension: url.pathExtension), type.conforms(to: .image) {
+            if let img = UIImage(contentsOfFile: url.path) { requireVision { addImage(img) } }
+            return
+        }
+        var text = ""
+        if url.pathExtension.lowercased() == "pdf", let pdf = PDFDocument(url: url) {
+            for i in 0..<pdf.pageCount { text += (pdf.page(at: i)?.string ?? "") + "\n" }
+        } else {
+            text = (try? String(contentsOf: url, encoding: .utf8)) ?? (try? String(contentsOf: url, encoding: .isoLatin1)) ?? ""
+        }
+        text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { notice = "No readable text was found in that file (scanned PDFs are not supported)."; return }
+        // Leave about half the context for the conversation; ~3.5 characters per token.
+        let budget = Int(Double(app.settings.contextSize) * 0.5 * 3.5)
+        var name = url.lastPathComponent
+        if text.count > budget {
+            text = String(text.prefix(budget)) + "\n[…document truncated…]"
+            name += " (first \(budget / 1000)K characters)"
+            notice = "That document is longer than the context window, so only the beginning was attached. A larger context size in Settings fits more."
+        }
+        pending.append(Attachment(kind: .document, name: name, text: text))
+    }
+
+    // MARK: menu
+
+    private var chatMenu: some View {
+        Menu {
+            Picker("Persona", selection: Binding(get: { session.meta.personaID }, set: { session.meta.personaID = $0; session.save() })) {
+                ForEach(app.personas) { Label($0.name, systemImage: $0.symbol).tag($0.id) }
+            }.pickerStyle(.menu)
+            Button { showVoice = true } label: { Label("Voice Mode", systemImage: "waveform") }
+            Toggle(isOn: $session.temporary) { Label("Temporary Chat", systemImage: "eye.slash") }.disabled(!session.messages.isEmpty)
+            Toggle(isOn: $app.settings.autoSpeak) { Label("Speak Replies", systemImage: "speaker.wave.2") }
+            Divider()
+            ShareLink(item: session.exportMarkdown()) { Label("Share Chat", systemImage: "square.and.arrow.up") }.disabled(session.messages.isEmpty)
+            Button { session.meta.pinned.toggle(); session.save() } label: { Label(session.meta.pinned ? "Unpin" : "Pin", systemImage: "pin") }
+        } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("Chat options")
+    }
+}
+
+struct Chip: View {
+    let icon: String; let text: String; let on: Bool
+    var body: some View {
+        Label(text, systemImage: icon).font(.caption).labelStyle(.titleAndIcon)
+            .padding(.horizontal, 9).padding(.vertical, 5)
+            .foregroundStyle(on ? Theme.accent : .secondary)
+            .background((on ? Theme.accent.opacity(0.14) : Color(.tertiarySystemFill)), in: Capsule())
+    }
+}
+
+struct AttachmentChip: View {
+    let attachment: Attachment
+    var remove: (() -> Void)?
+    var body: some View {
+        HStack(spacing: 6) {
+            if attachment.kind == .image, let d = ChatStore.shared.imageData(attachment.id), let img = UIImage(data: d) {
+                Image(uiImage: img).resizable().scaledToFill().frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: 8))
+            } else {
+                Image(systemName: "doc.text.fill").foregroundStyle(Theme.accent)
+                Text(attachment.name).font(.caption).lineLimit(1).frame(maxWidth: 160)
+            }
+            if let remove { Button(action: remove) { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) } }
+        }
+        .padding(6).background(Theme.bubble, in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+struct EmptyChat: View {
+    let persona: Persona
+    let pick: (String) -> Void
+    private let ideas: [(String, String, String)] = [
+        ("calendar", "What's on my calendar tomorrow?", "Uses Calendar"),
+        ("checklist", "Remind me to water the bonsai at 9am", "Uses Reminders"),
+        ("paintbrush.pointed.fill", "Draw a watercolor bonsai at sunrise", "Image generation"),
+        ("photo.on.rectangle", "What's in my most recent photo?", "Uses Photos"),
+        ("chevron.left.forwardslash.chevron.right", "Build a tiny HTML tip calculator", "Opens in Canvas"),
+        ("text.book.closed", "Explain ternary neural networks simply", "Just chat"),
+    ]
+    var body: some View {
+        VStack(spacing: 18) {
+            ZStack {
+                Circle().fill(Theme.gradient).frame(width: 84, height: 84)
+                Image(systemName: persona.symbol).font(.system(size: 36, weight: .semibold)).foregroundStyle(.white)
+            }.padding(.top, 36)
+            VStack(spacing: 4) {
+                Text(persona.name).font(.title2.bold())
+                Text("Bonsai 2.5 27B · private, on this iPhone").font(.footnote).foregroundStyle(.secondary)
+            }
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                ForEach(ideas, id: \.1) { idea in
+                    Button { pick(idea.1) } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Image(systemName: idea.0).foregroundStyle(Theme.accent)
+                            Text(idea.1).font(.footnote).foregroundStyle(.primary).multilineTextAlignment(.leading).lineLimit(3)
+                            Text(idea.2).font(.caption2).foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 92, alignment: .topLeading).padding(12)
+                        .background(Theme.bubble, in: RoundedRectangle(cornerRadius: 14))
+                    }.buttonStyle(.plain)
+                }
+            }
+        }.frame(maxWidth: .infinity)
+    }
+}
+
+struct MessageRow: View {
+    let message: Message
+    @ObservedObject var session: ChatSession
+    let isLast: Bool
+    let openImage: (UUID) -> Void
+    @EnvironmentObject var app: AppModel
+    @State private var showThinking = false
+    @State private var showResult = false
+
+    var streaming: Bool { session.streamingID == message.id }
+
+    var body: some View {
+        switch message.role {
+        case .user: user
+        case .assistant: assistant
+        case .tool: tool
+        }
+    }
+
+    private var user: some View {
+        VStack(alignment: .trailing, spacing: 6) {
+            if !message.attachments.isEmpty {
+                HStack { ForEach(message.attachments) { a in
+                    if a.kind == .image { StoredImage(id: a.id, height: 130).onTapGesture { openImage(a.id) } } else { AttachmentChip(attachment: a) }
+                } }
+            }
+            if !message.content.isEmpty {
+                Text(message.content).textSelection(.enabled)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .foregroundStyle(.white).background(Theme.gradient, in: RoundedRectangle(cornerRadius: 18))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 44)
+        .contextMenu {
+            Button { UIPasteboard.general.string = message.content } label: { Label("Copy", systemImage: "doc.on.doc") }
+        }
+    }
+
+    private var assistant: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !message.reasoning.isEmpty {
+                let live = streaming && message.content.isEmpty && message.toolCalls.isEmpty
+                DisclosureGroup(isExpanded: Binding(get: { showThinking || live }, set: { showThinking = $0 })) {
+                    Text(message.reasoning).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
+                } label: {
+                    Label(live ? "Thinking…" : "Thought process", systemImage: "brain").font(.footnote).foregroundStyle(.secondary)
+                }
+                .tint(.secondary)
+            }
+            if !message.content.isEmpty { MarkdownView(text: message.content) }
+            else if streaming && message.reasoning.isEmpty && message.toolCalls.isEmpty { TypingDots() }
+            ForEach(Array(message.toolCalls.enumerated()), id: \.offset) { _, c in
+                Label(ToolRegistry.label(c.name).replacingOccurrences(of: "…", with: ""), systemImage: ToolRegistry.symbol(c.name))
+                    .font(.caption).padding(.horizontal, 10).padding(.vertical, 6)
+                    .foregroundStyle(Theme.accent).background(Theme.accent.opacity(0.12), in: Capsule())
+            }
+            if !streaming, !message.content.isEmpty {
+                HStack(spacing: 18) {
+                    Button { UIPasteboard.general.string = message.content } label: { Image(systemName: "doc.on.doc") }.accessibilityLabel("Copy reply")
+                    Button {
+                        if Speaker.shared.speaking { Speaker.shared.stop() } else { Speaker.shared.speak(message.content, settings: app.settings) }
+                    } label: { Image(systemName: "speaker.wave.2") }.accessibilityLabel("Read aloud")
+                    ShareLink(item: message.content) { Image(systemName: "square.and.arrow.up") }.accessibilityLabel("Share reply")
+                    if isLast && !session.generating { Button { session.regenerate() } label: { Image(systemName: "arrow.clockwise") }.accessibilityLabel("Regenerate") }
+                    if let s = message.stats, s.tokens > 0 {
+                        Text(String(format: "%.1f tok/s · %d tokens", s.tokensPerSecond, s.tokens)).font(.caption2.monospacedDigit())
+                    }
+                }
+                .font(.footnote).foregroundStyle(.tertiary).padding(.top, 2)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var tool: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(message.imageIDs, id: \.self) { id in
+                StoredImage(id: id, height: 240).onTapGesture { openImage(id) }
+            }
+            DisclosureGroup(isExpanded: $showResult) {
+                Text(message.content.trimmingCharacters(in: .whitespacesAndNewlines)).font(.caption.monospaced()).foregroundStyle(.secondary)
+                    .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
+            } label: {
+                Label(message.content.hasPrefix("Error") ? "Could not complete" : "Result", systemImage: message.content.hasPrefix("Error") ? "exclamationmark.circle" : "checkmark.circle")
+                    .font(.caption).foregroundStyle(message.content.hasPrefix("Error") ? .orange : .secondary)
+            }.tint(.secondary)
+        }
+    }
+}
+
+struct TypingDots: View {
+    @State private var on = false
+    var body: some View {
+        HStack(spacing: 5) {
+            ForEach(0..<3, id: \.self) { i in
+                Circle().fill(Theme.accent).frame(width: 7, height: 7).opacity(on ? 1 : 0.25)
+                    .animation(.easeInOut(duration: 0.6).repeatForever().delay(Double(i) * 0.2), value: on)
+            }
+        }.padding(.vertical, 8).onAppear { on = true }
+    }
+}
+
+struct StoredImage: View {
+    let id: UUID
+    let height: CGFloat
+    var body: some View {
+        if let d = ChatStore.shared.imageData(id), let img = UIImage(data: d) {
+            Image(uiImage: img).resizable().scaledToFit().frame(maxHeight: height).clipShape(RoundedRectangle(cornerRadius: 14))
+        } else {
+            RoundedRectangle(cornerRadius: 14).fill(Theme.bubble).frame(width: 120, height: 90)
+                .overlay { Image(systemName: "photo").foregroundStyle(.secondary) }
+        }
+    }
+}
+
+struct ViewerImage: Identifiable { let id: UUID }
+
+struct ImageViewer: View {
+    let id: UUID
+    @Environment(\.dismiss) private var dismiss
+    @State private var saved: String?
+    var image: UIImage? { ChatStore.shared.imageData(id).flatMap(UIImage.init(data:)) }
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Color.black.ignoresSafeArea()
+                if let image { Image(uiImage: image).resizable().scaledToFit() }
+            }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button("Done") { dismiss() } }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if let image {
+                        Button {
+                            PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+                                guard status == .authorized || status == .limited else { DispatchQueue.main.async { saved = "Allow adding photos in Settings." }; return }
+                                PHPhotoLibrary.shared().performChanges({ PHAssetChangeRequest.creationRequestForAsset(from: image) }) { ok, _ in
+                                    DispatchQueue.main.async { saved = ok ? "Saved to Photos" : "Could not save" }
+                                }
+                            }
+                        } label: { Image(systemName: "square.and.arrow.down") }
+                        ShareLink(item: Image(uiImage: image), preview: SharePreview("Image", image: Image(uiImage: image)))
+                    }
+                }
+            }
+            .overlay(alignment: .bottom) { if let saved { Text(saved).font(.footnote).padding(10).background(.thinMaterial, in: Capsule()).padding() } }
+            .toolbarBackground(.black, for: .navigationBar).toolbarColorScheme(.dark, for: .navigationBar)
+        }
+    }
+}
+
+struct CameraPicker: UIViewControllerRepresentable {
+    let onImage: (UIImage) -> Void
+    @Environment(\.dismiss) private var dismiss
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let p = UIImagePickerController()
+        p.sourceType = UIImagePickerController.isSourceTypeAvailable(.camera) ? .camera : .photoLibrary
+        p.delegate = context.coordinator
+        return p
+    }
+    func updateUIViewController(_ vc: UIImagePickerController, context: Context) {}
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let parent: CameraPicker
+        init(_ p: CameraPicker) { parent = p }
+        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            if let img = info[.originalImage] as? UIImage { parent.onImage(img) }
+            parent.dismiss()
+        }
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { parent.dismiss() }
+    }
+}
