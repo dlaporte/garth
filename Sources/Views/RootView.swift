@@ -4,6 +4,8 @@ struct RootView: View {
     @EnvironmentObject var app: AppModel
     @State private var path: [ConversationMeta] = []
     @State private var search = ""
+    @State private var renaming: ConversationMeta?
+    @State private var renameText = ""
     @State private var showSettings = ProcessInfo.processInfo.environment["QWENSAI_SCREEN"] == "settings"
 
     var filtered: [ConversationMeta] {
@@ -39,6 +41,11 @@ struct RootView: View {
                 ChatView(session: app.session(for: meta)).id(meta.id)
             }
             .sheet(isPresented: $showSettings) { SettingsView() }
+            .alert("Rename chat", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+                TextField("Title", text: $renameText)
+                Button("Cancel", role: .cancel) {}
+                Button("Save") { if let r = renaming { app.rename(r, to: renameText) } }
+            }
         }
         .tint(Theme.accent)
         .onAppear { if path.isEmpty { app.deleteEmptyChats(); open(app.newChat()) } }
@@ -63,6 +70,10 @@ struct RootView: View {
                     Text(meta.preview.isEmpty ? "Empty chat" : meta.preview).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                 }
             }.padding(.vertical, 3)
+        }
+        .contextMenu {
+            Button { renameText = meta.title; renaming = meta } label: { Label("Rename", systemImage: "pencil") }
+            Button(role: .destructive) { app.delete(meta) } label: { Label("Delete", systemImage: "trash") }
         }
         .swipeActions(edge: .trailing) { Button(role: .destructive) { app.delete(meta) } label: { Label("Delete", systemImage: "trash") } }
         .swipeActions(edge: .leading) {

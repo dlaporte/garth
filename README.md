@@ -44,7 +44,8 @@ or download them in the app (Settings > Model).
     xcodebuild -project Qwensai.xcodeproj -scheme Qwensai -destination 'id=<SIMULATOR-UDID>' -derivedDataPath build-sim test
 
 Launch-time test hooks (environment variables): `QWENSAI_ASK`, `QWENSAI_NCTX`, `QWENSAI_TOOLS=1`, `QWENSAI_TESTIMAGE=1`,
-`QWENSAI_VERBOSE=1`, `QWENSAI_RESET=1`, `QWENSAI_SCREEN=settings`.
+`QWENSAI_VERBOSE=1`, `QWENSAI_RESET=1`, `QWENSAI_SCREEN=settings`, `QWENSAI_MOCK_CTX=<chars>` (mock overflow),
+`QWENSAI_RESTORE=1` (re-enable system-prompt state restore; it stalled on the iPhone on 2026-11-25, cause unknown, so it is off by default).
 
 ## Things worth knowing
 - 48 of the model's 64 layers keep recurrent state, so memory cannot be rewound. The engine only appends; regenerate,

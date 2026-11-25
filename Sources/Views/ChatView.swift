@@ -3,6 +3,7 @@ import PhotosUI
 import PDFKit
 import UniformTypeIdentifiers
 import Photos
+import Vision
 
 struct ChatView: View {
     @ObservedObject var session: ChatSession
@@ -21,6 +22,9 @@ struct ChatView: View {
     @State private var showSetup = false
     @State private var notice: String?
     @State private var viewer: ViewerImage?
+    @State private var editText = ""
+    @State private var showEdit = false
+    @State private var readingFile = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -34,7 +38,8 @@ struct ChatView: View {
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         ForEach(session.messages) { m in
-                            MessageRow(message: m, session: session, isLast: m.id == session.messages.last?.id) { viewer = ViewerImage(id: $0) }
+                            MessageRow(message: m, session: session, isLast: m.id == session.messages.last?.id,
+                                       onEdit: { editText = $0.content; showEdit = true }) { viewer = ViewerImage(id: $0) }
                                 .id(m.id)
                         }
                         Color.clear.frame(height: 1).id("bottom")
@@ -60,6 +65,11 @@ struct ChatView: View {
         .sheet(isPresented: $showSetup) { ModelSetupView() }
         .sheet(item: $viewer) { ImageViewer(id: $0.id) }
         .alert("Qwensai", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) { Button("OK") {} } message: { Text(notice ?? "") }
+        .alert("Edit message", isPresented: $showEdit) {
+            TextField("Message", text: $editText, axis: .vertical)
+            Button("Cancel", role: .cancel) {}
+            Button("Resend") { session.editLast(editText) }
+        } message: { Text("The reply will be written again from this point.") }
         .onChange(of: dictation.transcript) { _, t in if dictation.listening && !showVoice { draft = t } }
         .onAppear { consumePending() }
         .onChange(of: app.pendingVoice) { _, _ in consumePending() }
@@ -102,6 +112,10 @@ struct ChatView: View {
                 Spacer()
                 Button { session.error = nil } label: { Image(systemName: "xmark") }.foregroundStyle(.secondary)
             }.padding(10).background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12)).padding(.horizontal).padding(.top, 6)
+        }
+        if readingFile {
+            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Reading scanned pages…"); Spacer() }
+                .font(.caption).foregroundStyle(.secondary).padding(.horizontal).padding(.top, 6)
         }
         if session.generating, !session.phase.isEmpty {
             HStack(spacing: 8) {
@@ -219,16 +233,34 @@ struct ChatView: View {
             return
         }
         var text = ""
+        var scanned: PDFDocument?
         if url.pathExtension.lowercased() == "pdf", let pdf = PDFDocument(url: url) {
             for i in 0..<pdf.pageCount { text += (pdf.page(at: i)?.string ?? "") + "\n" }
+            if text.trimmingCharacters(in: .whitespacesAndNewlines).count < 40 { scanned = pdf }
         } else {
             text = (try? String(contentsOf: url, encoding: .utf8)) ?? (try? String(contentsOf: url, encoding: .isoLatin1)) ?? ""
         }
-        text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { notice = "No readable text was found in that file (scanned PDFs are not supported)."; return }
+        if let scanned {
+            // A scanned PDF has no text layer: recognise the page images on device.
+            let name = url.lastPathComponent
+            let pages = (0..<min(scanned.pageCount, 12)).compactMap { scanned.page(at: $0)?.thumbnail(of: CGSize(width: 1600, height: 2000), for: .mediaBox).cgImage }
+            readingFile = true
+            Task {
+                let ocr = await Task.detached { TextRecognizer.recognize(pages) }.value
+                readingFile = false
+                finishDocument(text: ocr, name: name + " (scanned)")
+            }
+            return
+        }
+        finishDocument(text: text, name: url.lastPathComponent)
+    }
+
+    private func finishDocument(text raw: String, name original: String) {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        var name = original
+        guard !text.isEmpty else { notice = "No readable text was found in that file."; return }
         // Leave about half the context for the conversation; ~3.5 characters per token.
         let budget = Int(Double(app.settings.contextSize) * 0.5 * 3.5)
-        var name = url.lastPathComponent
         if text.count > budget {
             text = String(text.prefix(budget)) + "\n[…document truncated…]"
             name += " (first \(budget / 1000)K characters)"
@@ -323,6 +355,7 @@ struct MessageRow: View {
     let message: Message
     @ObservedObject var session: ChatSession
     let isLast: Bool
+    var onEdit: (Message) -> Void = { _ in }
     let openImage: (UUID) -> Void
     @EnvironmentObject var app: AppModel
     @State private var showThinking = false
@@ -354,6 +387,9 @@ struct MessageRow: View {
         .frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 44)
         .contextMenu {
             Button { UIPasteboard.general.string = message.content } label: { Label("Copy", systemImage: "doc.on.doc") }
+            if !session.generating, message.id == session.messages.last(where: { $0.role == .user })?.id {
+                Button { onEdit(message) } label: { Label("Edit and Resend", systemImage: "pencil") }
+            }
         }
     }
 
@@ -407,6 +443,22 @@ struct MessageRow: View {
                     .font(.caption).foregroundStyle(message.content.hasPrefix("Error") ? .orange : .secondary)
             }.tint(.secondary)
         }
+    }
+}
+
+enum TextRecognizer {
+    /// On-device OCR (Vision) for scanned pages.
+    static func recognize(_ pages: [CGImage]) -> String {
+        var out: [String] = []
+        for (i, page) in pages.enumerated() {
+            let req = VNRecognizeTextRequest()
+            req.recognitionLevel = .accurate
+            req.usesLanguageCorrection = true
+            try? VNImageRequestHandler(cgImage: page).perform([req])
+            let lines = (req.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+            if !lines.isEmpty { out.append("[Page \(i + 1)]\n" + lines.joined(separator: "\n")) }
+        }
+        return out.joined(separator: "\n\n")
     }
 }
 

@@ -114,6 +114,31 @@ final class QwensaiUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["Older messages trimmed from context"].firstMatch.waitForExistence(timeout: 5))
     }
 
+    func testEditResendAndRename() {
+        send("Original question")
+        XCTAssertTrue(app.buttons["Regenerate"].waitForExistence(timeout: 30))
+        app.scrollViews.staticTexts["Original question"].firstMatch.press(forDuration: 1.2)
+        app.buttons["Edit and Resend"].tap()
+        let field = app.alerts["Edit message"].textFields.firstMatch.exists ? app.alerts["Edit message"].textFields.firstMatch : app.alerts["Edit message"].textViews.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap(); field.typeText(" edited")
+        app.alerts["Edit message"].buttons["Resend"].tap()
+        XCTAssertTrue(app.scrollViews.staticTexts["Original question edited"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Regenerate"].waitForExistence(timeout: 30))
+        XCTAssertEqual(app.buttons.matching(identifier: "Regenerate").count, 1)
+
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let row = app.staticTexts["Original question"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.press(forDuration: 1.2)
+        app.buttons["Rename"].tap()
+        let title = app.alerts["Rename chat"].textFields.firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        title.tap(); title.typeText(" v2")
+        app.alerts["Rename chat"].buttons["Save"].tap()
+        XCTAssertTrue(app.staticTexts["Original question v2"].waitForExistence(timeout: 5))
+    }
+
     func testVoiceModeOpensAndCloses() {
         addUIInterruptionMonitor(withDescription: "permissions") { alert in
             for label in ["Allow", "OK", "Allow While Using App"] where alert.buttons[label].exists { alert.buttons[label].tap(); return true }

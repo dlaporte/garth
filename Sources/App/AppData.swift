@@ -166,6 +166,14 @@ final class AppModel: ObservableObject {
         if let i = chats.firstIndex(where: { $0.id == meta.id }) { chats[i] = meta } else { chats.append(meta) }
     }
 
+    func rename(_ meta: ConversationMeta, to title: String) {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        let s = session(for: meta)
+        s.meta.title = t
+        s.save()
+    }
+
     func delete(_ meta: ConversationMeta) {
         sessions[meta.id]?.stop()
         sessions[meta.id] = nil
