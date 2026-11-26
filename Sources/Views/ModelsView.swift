@@ -6,7 +6,8 @@ import UniformTypeIdentifiers
 @MainActor
 enum Device {
     static var budget: DeviceBudget {
-        let gpu = MTLCreateSystemDefaultDevice().map { Int64($0.recommendedMaxWorkingSetSize) } ?? Int64(ProcessInfo.processInfo.physicalMemory) * 2 / 3
+        var gpu = MTLCreateSystemDefaultDevice().map { Int64($0.recommendedMaxWorkingSetSize) } ?? 0
+        if gpu < 1 << 30 { gpu = Int64(ProcessInfo.processInfo.physicalMemory) * 2 / 3 }      // the simulator reports nothing useful
         var b = DeviceBudget(gpuBytes: gpu)
         // speeds measured on this phone beat the built-in guess
         let measured = ModelLibrary.shared.installed.compactMap { m -> Double? in
@@ -44,7 +45,7 @@ struct ModelsView: View {
     @ObservedObject var engine = EngineService.shared
     @StateObject private var discover = DiscoverModel()
     @Environment(\.dismiss) private var dismiss
-    @State private var tab = 0
+    @State private var tab = ProcessInfo.processInfo.environment["GARTH_SCREEN"] == "discover" ? 1 : 0
     @State private var path: [String] = []
     @State private var askLink = false
     @State private var link = ""
@@ -202,8 +203,12 @@ final class DiscoverModel: ObservableObject {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         Task {
             do {
-                var repos = try await HFClient.search(q, limit: 30)
-                if q.isEmpty {       // the model this app was built around always leads the suggestions
+                var repos = try await HFClient.search(q, limit: q.isEmpty ? 20 : 30)
+                if q.isEmpty {
+                    // what is trending is mostly too big for a phone; the most-downloaded list adds the small, proven ones
+                    let popular = (try? await HFClient.search("", limit: 25, sort: "downloads")) ?? []
+                    repos += popular.filter { p in !repos.contains { $0.id == p.id } }
+                    // the model this app was built around always leads the suggestions
                     for id in ModelLibrary.recommended where !repos.contains(where: { $0.id == id }) {
                         if let r = try? await HFClient.repo(id) { cache[id] = r; repos.insert(r, at: 0) }
                     }
@@ -242,13 +247,22 @@ final class DiscoverModel: ObservableObject {
         entries[i].repo = repo
         let pick = DiscoverModel.best(repo)
         entries[i].choice = pick?.0; entries[i].fit = pick?.1
-        if pick == nil { entries.remove(at: i) }       // nothing downloadable (split files only, or no GGUF)
+        guard let pick else { entries.remove(at: i); return }       // nothing downloadable (split files only, or no GGUF)
+        // Without the file header the memory estimate is cautious. For a near miss, read the header and judge again.
+        let budget = Device.budget
+        guard pick.1.level == .wontFit, Double(pick.1.totalBytes) < Double(budget.gpuBytes) * 1.25 else { return }
+        let gen = generation
+        Task {
+            guard let info = try? await GGUFHeader.read(remote: HFClient.downloadURL(repo: repo.id, file: pick.0.model.name, revision: repo.revision)),
+                  gen == generation, let j = entries.firstIndex(where: { $0.id == id }), let again = DiscoverModel.best(repo, info: info) else { return }
+            entries[j].choice = again.0; entries[j].fit = again.1
+        }
     }
 
     /// The best file of a repo for this phone: the largest that runs well, else the largest that is tight, else the smallest.
-    static func best(_ repo: HFRepo) -> (HFModelChoice, FitEstimate)? {
+    static func best(_ repo: HFRepo, info: GGUFInfo? = nil) -> (HFModelChoice, FitEstimate)? {
         let all = HFClient.choices(repo).map { c in
-            (c, Device.fit(bytes: c.model.size, mmproj: c.mmproj?.size ?? 0, trained: repo.contextLength, params: repo.parameterCount))
+            (c, Device.fit(bytes: c.model.size, mmproj: c.mmproj?.size ?? 0, trained: repo.contextLength, params: repo.parameterCount, info: info))
         }
         // beyond 8 bits per weight is wasted space on a phone
         let sane = all.filter { (HFClient.bitsPerWeight($0.0.quant) ?? 5) <= 8.5 }
@@ -317,7 +331,7 @@ struct RepoView: View {
         List {
             if let repo {
                 let choices = HFClient.choices(repo)
-                let best = DiscoverModel.best(repo)?.0
+                let best = DiscoverModel.best(repo, info: info)?.0
                 Section {
                     LabeledContent("Publisher", value: repoID.split(separator: "/").first.map(String.init) ?? "")
                     if let a = repo.architecture { LabeledContent("Architecture", value: a) }

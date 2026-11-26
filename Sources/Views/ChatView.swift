@@ -260,6 +260,7 @@ struct ChatView: View {
                 Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
             }.foregroundStyle(.primary)
         }
+        .tint(.primary)
         .disabled(session.generating)
         .accessibilityIdentifier("ModelSwitcher")
     }

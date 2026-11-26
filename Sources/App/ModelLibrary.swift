@@ -29,6 +29,8 @@ final class ModelLibrary: ObservableObject {
         let s = ChatStore.shared.load("models.json", as: Saved.self) ?? Saved()
         models = s.models; activeID = s.active; pending = s.pending
         scan(notify: false)       // EngineService reads this library, so it must not be touched while we are still being created
+        if let want = ProcessInfo.processInfo.environment["GARTH_MODEL"]?.lowercased(),       // test hook: pick the model by name
+           let m = models.first(where: { $0.id.lowercased().contains(want) }) { activeID = m.id }
     }
 
     private func save() {
@@ -47,7 +49,7 @@ final class ModelLibrary: ObservableObject {
         let files = ((try? fm.contentsOfDirectory(at: ChatStore.documents, includingPropertiesForKeys: [.fileSizeKey])) ?? [])
             .filter { $0.pathExtension.lowercased() == "gguf" }
         let names = Set(files.map(\.lastPathComponent))
-        let size: (String) -> Int64 = { n in Int64((try? ModelLibrary.url(n).resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+        let size: (String) -> Int64 = { n in Int64((try? ModelLibrary.url(n).resolvingSymlinksInPath().resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
         let projectors = names.filter { $0.lowercased().contains("mmproj") }
         let downloading = Set(Downloader.shared.progress.keys).union(Downloader.shared.verifying)   // not usable yet
 

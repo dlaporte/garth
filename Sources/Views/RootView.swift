@@ -7,6 +7,7 @@ struct RootView: View {
     @State private var drawerOpen = ProcessInfo.processInfo.environment["GARTH_SCREEN"] == "drawer"
     @State private var drag: CGFloat = 0
     @State private var showSettings = ProcessInfo.processInfo.environment["GARTH_SCREEN"] == "settings"
+    @State private var showModels = ["models", "discover"].contains(ProcessInfo.processInfo.environment["GARTH_SCREEN"] ?? "")
 
     var body: some View {
         GeometryReader { geo in
@@ -42,6 +43,7 @@ struct RootView: View {
         }
         .tint(Theme.accent)
         .sheet(isPresented: $showSettings) { SettingsView() }
+        .sheet(isPresented: $showModels) { ModelsView() }
         .onAppear { if current == nil { let m = app.newChat(); current = m; app.deleteEmptyChats(except: m.id) } }
         .onReceive(NotificationCenter.default.publisher(for: .garthNewChat)) { _ in open(app.newChat()) }
         .onChange(of: app.pendingAsk) { _, q in if q != nil { open(app.newChat()) } }

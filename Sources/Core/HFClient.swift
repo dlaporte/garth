@@ -28,12 +28,12 @@ enum HFClient {
     /// The search endpoint gives the gguf block (parameters, context, template) but file NAMES only: every size is 0 and
     /// sha256 nil here, so call `repo` for the one the user opens. Vision chat models are tagged image-text-to-text, so
     /// the pipeline is filtered here rather than with the server's single-valued `pipeline_tag`.
-    static func search(_ query: String, limit: Int = 30) async throws -> [HFRepo] {
+    static func search(_ query: String, limit: Int = 30, sort: String? = nil) async throws -> [HFRepo] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         var c = URLComponents(string: host + "/api/models")!
         // asked for a few extra because embedding and image repos are dropped below
         c.queryItems = [URLQueryItem(name: "filter", value: "gguf"), URLQueryItem(name: "direction", value: "-1"),
-                        URLQueryItem(name: "sort", value: q.isEmpty ? "trendingScore" : "downloads"),
+                        URLQueryItem(name: "sort", value: sort ?? (q.isEmpty ? "trendingScore" : "downloads")),
                         URLQueryItem(name: "limit", value: String(min(limit * 2, 100)))]
             + (q.isEmpty ? [] : [URLQueryItem(name: "search", value: q)])
             // expand[] replaces the default fields, so everything needed is named
@@ -53,6 +53,8 @@ enum HFClient {
 
     /// The network call, replaceable by the Mac test.
     static var transport: (URLRequest) async throws -> (Data, Int) = { req in
+        var req = req
+        req.timeoutInterval = 20
         let (data, response) = try await URLSession.shared.data(for: req)
         return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
@@ -128,10 +130,15 @@ enum HFClient {
     static func choices(_ repo: HFRepo) -> [HFModelChoice] {
         let isProjector = { (f: HFFile) in f.name.lowercased().contains("mmproj") }
         let projectors = repo.files.filter(isProjector)
+        // Repos also carry helper files (importance matrices, draft heads, LoRA patches). A real model cannot be smaller
+        // than about one bit per weight, which rules those out when the parameter count is known.
+        let floor = (repo.parameterCount ?? 0) >= 100_000_000 ? (repo.parameterCount ?? 0) / 8 : 0
         return repo.files.filter { f in
             let base = (f.name as NSString).lastPathComponent.lowercased()
             return !isProjector(f) && !base.hasPrefix("mtp-")
                 && base.range(of: "-\\d{5}-of-\\d{5}\\.gguf$", options: .regularExpression) == nil
+                && base.range(of: "imatrix|lora|(^|[-_.])patch|vocab|draft|embedding", options: .regularExpression) == nil
+                && (f.size == 0 || f.size >= max(floor, 50_000_000))
         }
         .map { f in HFModelChoice(model: f, mmproj: projector(for: f, in: projectors), quant: quantName(f.name)) }
         .sorted { ($0.model.size, $0.model.name) < ($1.model.size, $1.model.name) }

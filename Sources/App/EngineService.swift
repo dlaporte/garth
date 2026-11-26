@@ -98,7 +98,9 @@ final class EngineService: ObservableObject {
                             engine.cacheDirectory = cache
                             engine.cacheTag = m.cacheTag + "-"
                             let t0 = Date()
-                            try engine.load(modelPath: model.path, mmprojPath: vision?.path, nCtx: Int32(context), compactCache: context >= 16384)
+                            // the simulator's emulated GPU computes garbage, so real-engine tests there run on the CPU (GARTH_GPU=0)
+                            let gpu: Int32 = ProcessInfo.processInfo.environment["GARTH_GPU"] == "0" ? 0 : 99
+                            try engine.load(modelPath: model.path, mmprojPath: vision?.path, nCtx: Int32(context), nGpuLayers: gpu, compactCache: context >= 16384)
                             engineLog(String(format: "model %@ loaded in %.1fs, ctx %d, footprint %d MB", m.id, Date().timeIntervalSince(t0), context, footprintMB()))
                             var t: ChatTemplate?
                             if m.format == .template {
