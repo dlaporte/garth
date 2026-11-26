@@ -17,7 +17,7 @@ struct SettingsView: View {
                 Section {
                     Button { showSetup = true } label: {
                         HStack {
-                            Label(library.active?.name ?? "No model", systemImage: "square.stack.3d.up.fill")
+                            Label(library.active?.name ?? "No model", systemImage: "square.stack.3d.up.fill").labelStyle(RowLabelStyle())
                             Spacer()
                             Text(stateText).foregroundStyle(.secondary)
                             Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
@@ -100,7 +100,7 @@ struct SettingsView: View {
                             }
                         }.foregroundStyle(.primary)
                     }
-                    Button { editing = Persona(name: "", symbol: "sparkles", prompt: "") } label: { Label("New persona", systemImage: "plus") }
+                    Button { editing = Persona(name: "", symbol: "sparkles", prompt: "") } label: { Label("New persona", systemImage: "plus").labelStyle(RowLabelStyle()) }
                 } header: { Text("Personas") } footer: { Text("A persona is a standing instruction. To start a chat with one, touch and hold New chat in the chat list. Tap a persona here to edit it or make it the default.") }
 
                 Section {

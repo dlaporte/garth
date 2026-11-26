@@ -8,6 +8,13 @@ enum Theme {
     static let bubble = Color(.secondarySystemBackground)
 }
 
+/// A tappable list row: accent icon, ordinary text, the same as the toggle rows in Settings.
+struct RowLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Label { configuration.title.foregroundStyle(Color.primary) } icon: { configuration.icon.foregroundStyle(Theme.accent) }
+    }
+}
+
 enum MDBlock: Equatable {
     case paragraph(String)
     case heading(Int, String)

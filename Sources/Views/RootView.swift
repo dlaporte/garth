@@ -74,7 +74,6 @@ struct RootView: View {
 }
 
 private struct Sidebar: View {
-    @State private var showModels = false
     @EnvironmentObject var app: AppModel
     let current: UUID?
     let select: (ConversationMeta) -> Void
@@ -167,14 +166,7 @@ private struct Sidebar: View {
                     }.padding(.leading, 18).padding(.vertical, 14).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel("Settings")
                 Spacer()
-                Button { showModels = true } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "square.stack.3d.up.fill")
-                        Text("Models")
-                    }.font(.subheadline).foregroundStyle(Theme.accent).padding(.trailing, 18).padding(.vertical, 14).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityLabel("Models")
             }
-            .sheet(isPresented: $showModels) { ModelsView() }
         }
         .alert("Rename chat", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Title", text: $renameText)

@@ -150,9 +150,9 @@ struct ModelsView: View {
                 }
             }
             Section {
-                Button { tab = 1 } label: { Label("Find a model that fits this iPhone", systemImage: "sparkle.magnifyingglass") }
-                Button { link = ""; askLink = true } label: { Label("Paste a Hugging Face link", systemImage: "link") }
-                Button { importing = true } label: { Label("Import a GGUF file", systemImage: "folder") }
+                Button { tab = 1 } label: { Label("Find a model that fits this iPhone", systemImage: "sparkle.magnifyingglass").labelStyle(RowLabelStyle()) }
+                Button { link = ""; askLink = true } label: { Label("Paste a Hugging Face link", systemImage: "link").labelStyle(RowLabelStyle()) }
+                Button { importing = true } label: { Label("Import a GGUF file", systemImage: "folder").labelStyle(RowLabelStyle()) }
             } header: { Text("Add a model") } footer: {
                 Text("Models download over Wi-Fi from Hugging Face and are checked against their published checksum. Finding and downloading models contacts huggingface.co; your chats never leave this iPhone. You can also copy .gguf files into Files > On My iPhone > Garth.")
             }
@@ -163,7 +163,7 @@ struct ModelsView: View {
                         Text(AppleEngine.unavailableReason(.cloud) ?? "Apple's larger model. Your messages are sent to Apple's servers.").font(.caption).foregroundStyle(.secondary)
                     }
                 }.disabled(AppleEngine.unavailableReason(.cloud) != nil && !library.cloudEnabled)
-                Button { addServer = true } label: { Label("Add a server…", systemImage: "server.rack") }
+                Button { addServer = true } label: { Label("Add a server…", systemImage: "server.rack").labelStyle(RowLabelStyle()) }
             } header: { Text("Off this iPhone") } footer: {
                 Text("Everything above runs on the iPhone. These options do not: they are off unless you add them, and they are marked with a cloud in the model menu. A server is any computer running an OpenAI-compatible chat service, such as llama-server, Ollama or LM Studio.")
             }
