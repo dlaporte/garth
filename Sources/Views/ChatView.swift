@@ -415,7 +415,7 @@ struct MessageRow: View {
                 }
                 .tint(.secondary)
             }
-            if !message.content.isEmpty { MarkdownView(text: message.content) }
+            if !message.content.isEmpty { MarkdownView(text: message.content).equatable() }
             else if streaming && message.reasoning.isEmpty && message.toolCalls.isEmpty { TypingDots() }
             ForEach(Array(message.toolCalls.enumerated()), id: \.offset) { _, c in
                 Label(ToolRegistry.label(c.name).replacingOccurrences(of: "…", with: ""), systemImage: ToolRegistry.symbol(c.name))

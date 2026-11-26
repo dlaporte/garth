@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Hands-free loop: listen, send on a pause, speak the reply, listen again.
+/// Hands-free conversation: the reply is spoken sentence by sentence as it is written, and the microphone stays open
+/// (with echo cancellation) so the user can simply start talking to interrupt.
 struct VoiceModeView: View {
     @ObservedObject var session: ChatSession
     @EnvironmentObject var app: AppModel
@@ -9,10 +10,12 @@ struct VoiceModeView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var active = true
     @State private var pulse = false
+    @State private var interrupted = false
 
     var state: String {
         if session.generating { return session.phase.isEmpty ? "Answering…" : session.phase }
-        if speaker.speaking { return "Speaking — tap to interrupt" }
+        if dictation.listening && interrupted && !dictation.transcript.isEmpty { return dictation.transcript }
+        if speaker.speaking { return dictation.echoActive ? "Speaking — just talk to interrupt" : "Speaking — tap to interrupt" }
         if dictation.listening { return dictation.transcript.isEmpty ? "Listening…" : dictation.transcript }
         return dictation.error ?? "Tap to talk"
     }
@@ -43,14 +46,41 @@ struct VoiceModeView: View {
         }
         .onAppear {
             withAnimation(.easeInOut(duration: 0.9).repeatForever()) { pulse = true }
-            dictation.onSilence = { text in session.send(text, speak: true) }
+            dictation.echoCancel = true; dictation.silenceSeconds = 1.2
+            speaker.manageSession = false
+            dictation.onSilence = { text in submit(text) }
             speaker.onFinish = { if active { listen() } }
             listen()
+        }
+        .onChange(of: dictation.transcript) { _, t in
+            // barge-in: the user started talking over the reply
+            guard dictation.listening, !interrupted, speaker.speaking || session.generating,
+                  t.split(separator: " ").count >= 2 else { return }
+            interrupted = true
+            speaker.stop(); session.stop()
         }
         .onDisappear { teardown() }
     }
 
-    private func listen() { guard active, !session.generating else { return }; Task { await dictation.start() } }
+    private func listen() {
+        guard active, !dictation.listening else { return }
+        // without echo cancellation the microphone would hear the reply, so wait until it is quiet
+        if !dictation.echoActive && (session.generating || speaker.speaking) { return }
+        Task { await dictation.start() }
+    }
+
+    /// Called when the user pauses. Sends what they said and keeps listening for an interruption.
+    private func submit(_ text: String) {
+        let busy = speaker.speaking || session.generating
+        if busy && !interrupted { listen(); return }          // stray noise picked up during the reply
+        interrupted = false
+        Task {
+            for _ in 0..<40 where session.generating { try? await Task.sleep(nanoseconds: 100_000_000) }
+            guard active else { return }
+            session.send(text, speak: true)
+            listen()
+        }
+    }
 
     private func tap() {
         if speaker.speaking { speaker.stop(); listen() }
@@ -58,7 +88,7 @@ struct VoiceModeView: View {
         else if dictation.listening {
             let t = dictation.transcript
             dictation.stop()
-            if !t.isEmpty { session.send(t, speak: true) }
+            if !t.isEmpty { interrupted = true; submit(t) } else { listen() }
         } else { listen() }
     }
 
@@ -66,6 +96,7 @@ struct VoiceModeView: View {
         active = false
         dictation.onSilence = nil; speaker.onFinish = nil
         dictation.stop(); speaker.stop()
+        dictation.echoCancel = false; dictation.silenceSeconds = 1.8; speaker.manageSession = true
     }
 
     private func close() { teardown(); dismiss() }

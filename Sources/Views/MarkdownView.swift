@@ -110,7 +110,7 @@ enum MarkdownParser {
     }
 }
 
-struct MarkdownView: View {
+struct MarkdownView: View, Equatable {
     let text: String
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {

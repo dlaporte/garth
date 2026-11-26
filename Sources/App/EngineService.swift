@@ -168,6 +168,8 @@ final class EngineService: ObservableObject {
             reply += "<tool_call>\n<function=create_reminder>\n<parameter=title>\nWater the bonsai\n</parameter>\n</function>\n</tool_call>"
         } else if prompt.lowercased().contains("html") {
             reply += "Here is a tiny page:\n\n```html\n<!doctype html>\n<html><body style=\"font-family:-apple-system;padding:2rem\">\n<h1>Tip calculator</h1>\n<input id=\"b\" type=\"number\" value=\"40\"> <button onclick=\"o.textContent='Tip: $'+(b.value*0.2).toFixed(2)\">20%</button>\n<p id=\"o\"></p>\n</body></html>\n```\n\nTap **Preview** to try it."
+        } else if prompt.lowercased().contains("essay") {
+            reply += (1...24).map { "Paragraph \($0). A bonsai is shaped slowly, with **patient** pruning and wiring over many seasons, and a small model is shaped much the same way." }.joined(separator: "\n\n")
         } else {
             reply += "Here is a **ternary** weight in a nutshell:\n\n1. Every weight is `-1`, `0` or `+1`.\n2. That is about *1.58 bits* each.\n\n```swift\nlet trits: [Int8] = [-1, 0, 1]\nprint(trits.map { $0 * 2 })\n```\n\n| Packing | Bits |\n|---|---|\n| PTQ1_0 | 1.76 |\n| Q2_0 | 2.0 |\n\n> Running in the simulator with a mock engine."
         }

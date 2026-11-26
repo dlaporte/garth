@@ -27,8 +27,10 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         let t = Speaker.plain(text)
         guard !t.isEmpty else { onFinish?(); return }
         stop()
-        try? AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth, .duckOthers])
-        try? AVAudioSession.sharedInstance().setActive(true)
+        if manageSession {
+            try? AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth, .duckOthers])
+            try? AVAudioSession.sharedInstance().setActive(true)
+        }
         let u = AVSpeechUtterance(string: t)
         u.rate = settings.speechRate
         if let id = settings.voiceID, let v = AVSpeechSynthesisVoice(identifier: id) { u.voice = v }
@@ -37,7 +39,34 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         synth.speak(u)
     }
 
-    func stop() { if synth.isSpeaking { synth.stopSpeaking(at: .immediate) }; speaking = false }
+    func stop() { streamOpen = false; pending = 0; if synth.isSpeaking { synth.stopSpeaking(at: .immediate) }; speaking = false }
+
+    // Streaming speech (voice mode): sentences are queued as the reply is written, so talking starts after the first one.
+    /// False while voice mode owns the audio session (it runs the microphone with echo cancellation).
+    var manageSession = true
+    private var streamOpen = false
+    private var pending = 0
+    private var streamSettings: AppSettings?
+
+    func beginStream(settings: AppSettings) { stop(); streamSettings = settings; streamOpen = true }
+
+    func enqueue(_ text: String) {
+        guard streamOpen, let settings = streamSettings else { return }
+        let t = Speaker.plain(text)
+        guard !t.isEmpty else { return }
+        let u = AVSpeechUtterance(string: t)
+        u.rate = settings.speechRate
+        if let id = settings.voiceID, let v = AVSpeechSynthesisVoice(identifier: id) { u.voice = v } else { u.voice = Speaker.bestVoice() }
+        pending += 1; speaking = true
+        synth.speak(u)
+    }
+
+    /// No more sentences are coming; `onFinish` fires once the queue has been spoken.
+    func endStream() {
+        guard streamOpen else { return }
+        streamOpen = false
+        if pending == 0 { speaking = false; onFinish?() }
+    }
 
     static func bestVoice() -> AVSpeechSynthesisVoice? {
         let lang = AVSpeechSynthesisVoice.currentLanguageCode()
@@ -52,10 +81,15 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     }
 
     nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
-        Task { @MainActor in self.speaking = false; self.onFinish?() }
+        Task { @MainActor in
+            if self.pending > 0 { self.pending -= 1 }
+            if self.pending > 0 { return }
+            self.speaking = false
+            if !self.streamOpen { self.onFinish?() }
+        }
     }
     nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, didCancel u: AVSpeechUtterance) {
-        Task { @MainActor in self.speaking = false }
+        Task { @MainActor in if self.pending == 0 { self.speaking = false } }
     }
 }
 
@@ -69,6 +103,11 @@ final class Dictation: ObservableObject {
     @Published var error: String?
     /// Called when the speaker pauses long enough (hands-free mode).
     var onSilence: ((String) -> Void)?
+    /// Voice mode: run the microphone with echo cancellation so it can stay open while the reply is spoken.
+    var echoCancel = false
+    /// True when echo cancellation was actually switched on for the current session.
+    private(set) var echoActive = false
+    var silenceSeconds = 1.8
 
     private let recognizer = SFSpeechRecognizer()
     private let audio = AVAudioEngine()
@@ -110,7 +149,7 @@ final class Dictation: ObservableObject {
         guard let recognizer, recognizer.isAvailable else { error = "Speech recognition is unavailable right now."; return }
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .allowBluetooth, .duckOthers])
+            try session.setCategory(.playAndRecord, mode: echoCancel ? .voiceChat : .measurement, options: [.defaultToSpeaker, .allowBluetooth, .duckOthers])
             try session.setActive(true, options: .notifyOthersOnDeactivation)
             let req = SFSpeechAudioBufferRecognitionRequest()
             req.shouldReportPartialResults = true
@@ -119,6 +158,16 @@ final class Dictation: ObservableObject {
             request = req
             transcript = ""; error = nil
             let input = audio.inputNode
+            if echoCancel {
+                do {
+                    if !input.isVoiceProcessingEnabled { try input.setVoiceProcessingEnabled(true) }
+                    input.voiceProcessingOtherAudioDuckingConfiguration = .init(enableAdvancedDucking: false, duckingLevel: .min)
+                    echoActive = true
+                } catch { echoActive = false }
+            } else {
+                if input.isVoiceProcessingEnabled { try? input.setVoiceProcessingEnabled(false) }
+                echoActive = false
+            }
             guard input.outputFormat(forBus: 0).sampleRate > 0 else { error = "No microphone is available."; return }
             Dictation.installTap(on: input, request: req) { [weak self] v in Task { @MainActor in self?.level = v } }
             audio.prepare()
@@ -144,7 +193,7 @@ final class Dictation: ObservableObject {
         silence?.cancel()
         guard onSilence != nil else { return }
         silence = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 1_800_000_000)
+            try? await Task.sleep(nanoseconds: UInt64((self?.silenceSeconds ?? 1.8) * 1_000_000_000))
             guard let self, !Task.isCancelled, self.listening, !self.transcript.isEmpty else { return }
             let t = self.transcript
             self.stop()

@@ -96,11 +96,15 @@ final class ChatSession: ObservableObject, Identifiable {
         let think = settings.think
         let system = app.systemPrompt(for: persona)
         let tools = activeTools()
+        speakStream = speak
+        if speak { Speaker.shared.beginStream(settings: settings) }
+        defer { if speak { speakStream = false; Speaker.shared.endStream() } }
         do {
             phase = "Loading model…"
             try await engine.ensureLoaded(context: settings.contextSize)
             for step in 0..<6 {
                 let reply = Message(role: .assistant)
+                spokenLen = 0
                 messages.append(reply)
                 let idx = messages.count - 1
                 streamingID = reply.id
@@ -119,7 +123,9 @@ final class ChatSession: ObservableObject, Identifiable {
                     if stats.stop == "context" {
                         messages[idx].content += "\n\n_(The context window filled up here. Send another message to continue; older turns will be dropped.)_"
                     }
-                    if speak || settings.autoSpeak { Speaker.shared.speak(messages[idx].content, settings: settings) }
+                    if speak {
+                        if stats.stop != "cancelled" { speakNewSentences(messages[idx].content, final: true) }
+                    } else if settings.autoSpeak { Speaker.shared.speak(messages[idx].content, settings: settings) }
                     break
                 }
                 save()
@@ -155,6 +161,7 @@ final class ChatSession: ObservableObject, Identifiable {
             let segments = PromptRenderer.render(system: system, tools: tools, think: think, messages: window) { store.imageData($0.id) }
             phase = "Reading…"; progress = 0
             let acc = RawAccumulator()
+            appliedLen = 0
             do {
                 let stats = try await engine.generate(segments: segments, genID: gid, params: params, onProgress: { p in
                     Task { @MainActor [weak self] in self?.progress = p < 1 ? p : nil }
@@ -177,12 +184,37 @@ final class ChatSession: ObservableObject, Identifiable {
         }
     }
 
+    /// Length of the newest streamed text shown. Streamed updates hop to the main actor one task per piece and can
+    /// arrive out of order; an older, shorter one must not replace newer text (that makes the reply flicker).
+    private var appliedLen = 0
+    /// Voice mode: speak the reply sentence by sentence while it is still being written.
+    private var speakStream = false
+    private var spokenLen = 0
+
+    private func speakNewSentences(_ content: String, final: Bool) {
+        guard content.count > spokenLen else { return }
+        let tail = String(content.dropFirst(spokenLen))
+        var end = tail.endIndex
+        if !final {
+            let re = try? NSRegularExpression(pattern: "[.!?:][\"')\\]*]*\\s|\n")
+            guard let m = re?.matches(in: tail, range: NSRange(tail.startIndex..., in: tail)).last, let r = Range(m.range, in: tail) else { return }
+            end = r.upperBound
+            // wait for a code block to close rather than reading half of it
+            if content.prefix(spokenLen + tail.distance(from: tail.startIndex, to: end)).components(separatedBy: "```").count % 2 == 0 { return }
+        }
+        let chunk = String(tail[..<end])
+        spokenLen += chunk.count
+        Speaker.shared.enqueue(chunk)
+    }
+
     private func apply(raw: String, to id: UUID, think: ThinkMode) {
-        guard let i = messages.lastIndex(where: { $0.id == id }) else { return }
+        guard raw.utf8.count >= appliedLen, let i = messages.lastIndex(where: { $0.id == id }) else { return }
+        appliedLen = raw.utf8.count
         let p = PromptRenderer.parse(raw: raw, thinking: think != .off)
         messages[i].reasoning = p.reasoning
         messages[i].content = p.content
         messages[i].toolCalls = p.toolCalls
+        if speakStream { speakNewSentences(p.content, final: false) }
         progress = nil
         phase = p.thinkingOpen ? "Thinking…" : (p.toolCalls.isEmpty ? "" : "Calling tool…")
     }
