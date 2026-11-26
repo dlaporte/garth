@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The Garth mark without the app icon's square: a bonsai on the sill of a cloister arch.
+/// The Garth mark without the app icon's square: a cypress on the sill of a cloister arch.
 /// Drawn from the same geometry as `Tools/icon.swift` (1024-unit design space).
 struct GarthMark: View {
     var size: CGFloat
@@ -31,7 +31,6 @@ private struct MarkShape: Shape {
     func path(in rect: CGRect) -> Path {
         let k = rect.width / 700
         let base = CGAffineTransform(scaleX: k, y: k).translatedBy(x: -162, y: -193)
-        let tree = base.translatedBy(x: 74, y: 187).scaledBy(x: 0.85, y: 0.85)
         let round = { (w: CGFloat) in StrokeStyle(lineWidth: w, lineCap: .round, lineJoin: .round) }
         var p = Path()
         switch part {
@@ -45,26 +44,14 @@ private struct MarkShape: Shape {
             return p.applying(base)
         case .wood:
             var trunk = Path()
-            trunk.move(to: CGPoint(x: 512, y: 704))
-            trunk.addCurve(to: CGPoint(x: 524, y: 506), control1: CGPoint(x: 478, y: 630), control2: CGPoint(x: 566, y: 588))
-            trunk.addCurve(to: CGPoint(x: 452, y: 428), control1: CGPoint(x: 504, y: 466), control2: CGPoint(x: 474, y: 452))
-            var branch = Path()
-            branch.move(to: CGPoint(x: 526, y: 566))
-            branch.addCurve(to: CGPoint(x: 622, y: 488), control1: CGPoint(x: 572, y: 548), control2: CGPoint(x: 602, y: 524))
-            p.addPath(trunk.strokedPath(round(28))); p.addPath(branch.strokedPath(round(17)))
-            // the pot and its rim
-            p.move(to: CGPoint(x: 404, y: 712)); p.addLine(to: CGPoint(x: 620, y: 712)); p.addLine(to: CGPoint(x: 598, y: 760))
-            p.addQuadCurve(to: CGPoint(x: 580, y: 772), control: CGPoint(x: 593, y: 772))
-            p.addLine(to: CGPoint(x: 444, y: 772))
-            p.addQuadCurve(to: CGPoint(x: 426, y: 760), control: CGPoint(x: 431, y: 772))
-            p.closeSubpath()
-            p.addRoundedRect(in: CGRect(x: 388, y: 694, width: 248, height: 22), cornerSize: CGSize(width: 11, height: 11))
-            return p.applying(tree)
+            trunk.move(to: CGPoint(x: 512, y: 842)); trunk.addLine(to: CGPoint(x: 512, y: 794))
+            return trunk.strokedPath(round(22)).applying(base)
         case .foliage:
-            for (cx, cy, rx, ry) in [(436.0, 412.0, 124.0, 58.0), (628.0, 468.0, 92.0, 44.0), (540.0, 330.0, 104.0, 52.0)] as [(CGFloat, CGFloat, CGFloat, CGFloat)] {
-                p.addEllipse(in: CGRect(x: cx - rx, y: cy - ry, width: rx * 2, height: ry * 2))
-            }
-            return p.applying(tree)
+            p.move(to: CGPoint(x: 512, y: 352))
+            p.addCurve(to: CGPoint(x: 512, y: 810), control1: CGPoint(x: 584, y: 504), control2: CGPoint(x: 596, y: 694))
+            p.addCurve(to: CGPoint(x: 512, y: 352), control1: CGPoint(x: 428, y: 694), control2: CGPoint(x: 440, y: 504))
+            p.closeSubpath()
+            return p.applying(base)
         }
     }
 }
