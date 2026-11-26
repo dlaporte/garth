@@ -96,7 +96,7 @@ final class GarthUITests: XCTestCase {
         app.buttons["Settings"].tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
         let list = app.collectionViews.element(boundBy: app.collectionViews.count - 1)
-        for _ in 0..<6 where !app.buttons["New persona"].isHittable { list.swipeUp() }
+        for _ in 0..<10 where !app.buttons["New persona"].isHittable { list.swipeUp() }
         app.buttons["New persona"].tap()
         let name = app.textFields["Name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))

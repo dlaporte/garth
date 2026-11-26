@@ -399,7 +399,7 @@ struct RepoView: View {
                 Spacer()
                 if let p = dl.progress[file] {
                     Text("\(Int(p * 100))%").font(.footnote.monospacedDigit())
-                    Button("Cancel") { dl.cancel(file); if let m = c.mmproj { dl.cancel((m.name as NSString).lastPathComponent) } }.font(.footnote).buttonStyle(.borderless)
+                    Button("Cancel") { dl.cancel(file); dl.cancel(ModelLibrary.projectorName(for: file)) }.font(.footnote).buttonStyle(.borderless)
                 } else if dl.verifying.contains(file) {
                     ProgressView().controlSize(.small)
                 } else if library.installed.contains(where: { $0.file == file }) {
@@ -413,17 +413,5 @@ struct RepoView: View {
         }.padding(.vertical, 2)
     }
 
-    private func download(_ c: HFModelChoice, repo: HFRepo) {
-        let file = (c.model.name as NSString).lastPathComponent
-        let projector = c.mmproj.map { ($0.name as NSString).lastPathComponent }
-        var m = ModelRef(id: file, name: ModelRef.displayName(file: file))
-        m.file = file; m.repo = repo.id; m.sha256 = c.model.sha256; m.bytes = c.model.size; m.quant = c.quant
-        m.architecture = repo.architecture; m.trainedContext = repo.contextLength; m.parameterCount = repo.parameterCount
-        m.mmproj = projector; m.mmprojBytes = c.mmproj?.size ?? 0
-        library.expect(m)
-        if let p = c.mmproj, let projector, !FileManager.default.fileExists(atPath: ModelLibrary.url(projector).path) {
-            dl.start(name: projector, url: HFClient.downloadURL(repo: repo.id, file: p.name, revision: repo.revision), bytes: p.size, sha256: p.sha256)
-        }
-        dl.start(name: file, url: HFClient.downloadURL(repo: repo.id, file: c.model.name, revision: repo.revision), bytes: c.model.size + (c.mmproj?.size ?? 0), sha256: c.model.sha256)
-    }
+    private func download(_ c: HFModelChoice, repo: HFRepo) { library.download(c, repo: repo) }
 }

@@ -285,7 +285,7 @@ final class ChatSession: ObservableObject, Identifiable {
                         return m
                     }
                     stats = try await engine.generate(system: system, messages: msgs, images: images, tools: tools, thinking: think != .off,
-                                                      stops: [], params: params, onProgress: onProgress, onPiece: onPiece)
+                                                      stops: app.library.active.flatMap { app.library.profile(for: $0)?.stops } ?? [], params: params, onProgress: onProgress, onPiece: onPiece)
                 } else {
                     let segments = PromptRenderer.render(system: system, tools: tools, think: think, messages: window) { store.imageData($0.id) }
                     stats = try await engine.generate(segments: segments, genID: gid, params: params, onProgress: onProgress, onPiece: onPiece)

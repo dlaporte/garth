@@ -30,7 +30,7 @@ final class ModelLibrary: ObservableObject {
         models = s.models; activeID = s.active; pending = s.pending
         scan(notify: false)       // EngineService reads this library, so it must not be touched while we are still being created
         if let want = ProcessInfo.processInfo.environment["GARTH_MODEL"]?.lowercased(),       // test hook: pick the model by name
-           let m = models.first(where: { $0.id.lowercased().contains(want) }) { activeID = m.id }
+           let m = models.first(where: { $0.id.lowercased().contains(want) }) { activeID = m.id; save() }
     }
 
     private func save() {
@@ -40,7 +40,10 @@ final class ModelLibrary: ObservableObject {
 
     static func url(_ file: String) -> URL { ChatStore.documents.appendingPathComponent(file) }
     func url(for m: ModelRef) -> URL? { m.file.map(ModelLibrary.url) }
-    func mmprojURL(for m: ModelRef) -> URL? { m.mmproj.map(ModelLibrary.url) }
+    func mmprojURL(for m: ModelRef) -> URL? { m.mmproj.map(ModelLibrary.url).flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil } }
+
+    /// Vision files are stored under the model's own name: repos often call theirs just "mmproj-F16.gguf".
+    nonisolated static func projectorName(for modelFile: String) -> String { (modelFile as NSString).deletingPathExtension + ".mmproj.gguf" }
 
     /// Brings the records in line with the files actually present.
     func scan(notify: Bool = true) {
@@ -51,7 +54,7 @@ final class ModelLibrary: ObservableObject {
         let names = Set(files.map(\.lastPathComponent))
         let size: (String) -> Int64 = { n in Int64((try? ModelLibrary.url(n).resolvingSymlinksInPath().resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
         let projectors = names.filter { $0.lowercased().contains("mmproj") }
-        let downloading = Set(Downloader.shared.progress.keys).union(Downloader.shared.verifying)   // not usable yet
+        let downloading = Set(Downloader.shared.progress.keys).union(Downloader.shared.unverified)   // not usable yet
 
         var out = models.filter { $0.kind != .gguf || ($0.file.map(names.contains) ?? false) }
         // Apple's built-in model needs no download: list it whenever this iPhone offers it
@@ -65,6 +68,7 @@ final class ModelLibrary: ObservableObject {
             m.quant = m.quant.isEmpty ? HFClient.quantName(name) : m.quant
             m.format = ModelRef.isBonsai25(name) ? .bonsai : .template
             if m.format == .bonsai { m.name = "Bonsai 2.5 27B" }
+            if let f = profile(for: m)?.format { m.format = f }
             if let info = try? GGUFHeader.read(local: ModelLibrary.url(name)) {
                 m.architecture = info.architecture; m.trainedContext = info.contextLength; m.parameterCount = info.parameterCount ?? m.parameterCount
             }
@@ -74,13 +78,16 @@ final class ModelLibrary: ObservableObject {
         for i in out.indices where out[i].kind == .gguf {
             guard let file = out[i].file else { continue }
             out[i].bytes = size(file)
-            if let p = out[i].mmproj, !names.contains(p) || downloading.contains(p) { out[i].mmproj = nil }
+            if let p = out[i].mmproj, !names.contains(p), !downloading.contains(p) { out[i].mmproj = nil }
             if out[i].mmproj == nil {
-                // pair with the projector whose name starts most like the model's
-                let best = projectors.subtracting(downloading).map { ($0, $0.lowercased().commonPrefix(with: file.lowercased()).count) }.max { $0.1 < $1.1 }
-                if let best, best.1 >= 6 { out[i].mmproj = best.0 }
+                // a file copied in by hand: pair it with a projector that shares most of the model's name
+                let own = ModelLibrary.projectorName(for: file)
+                let base = (file as NSString).deletingPathExtension.lowercased()
+                let best = projectors.subtracting(downloading).map { ($0, $0.lowercased().commonPrefix(with: base).count) }.max { $0.1 < $1.1 }
+                if projectors.contains(own) { out[i].mmproj = own }
+                else if let best, best.1 >= max(12, base.count * 3 / 5) { out[i].mmproj = best.0 }
             }
-            out[i].mmprojBytes = out[i].mmproj.map(size) ?? 0
+            out[i].mmprojBytes = out[i].mmproj.map { names.contains($0) ? size($0) : 0 } ?? 0
             for f in [out[i].file, out[i].mmproj].compactMap({ $0 }) { ModelFiles.excludeFromBackup(ModelLibrary.url(f)) }
         }
         if activeID == nil || !out.contains(where: { $0.id == activeID }) {
@@ -130,6 +137,22 @@ final class ModelLibrary: ObservableObject {
         else if !on, let m = models.first(where: { $0.kind == .appleCloud }) { delete(m) }
     }
 
+    /// Starts downloading one file choice of a repository (and its vision file, when it has one).
+    func download(_ c: HFModelChoice, repo: HFRepo) {
+        let dl = Downloader.shared
+        let file = (c.model.name as NSString).lastPathComponent
+        let projector = c.mmproj.map { _ in ModelLibrary.projectorName(for: file) }
+        var m = ModelRef(id: file, name: ModelRef.displayName(file: file))
+        m.file = file; m.repo = repo.id; m.sha256 = c.model.sha256; m.bytes = c.model.size; m.quant = c.quant
+        m.architecture = repo.architecture; m.trainedContext = repo.contextLength; m.parameterCount = repo.parameterCount
+        m.mmproj = projector; m.mmprojBytes = c.mmproj?.size ?? 0
+        expect(m)
+        if let p = c.mmproj, let projector, !FileManager.default.fileExists(atPath: ModelLibrary.url(projector).path) {
+            dl.start(name: projector, url: HFClient.downloadURL(repo: repo.id, file: p.name, revision: repo.revision), bytes: p.size, sha256: p.sha256)
+        }
+        dl.start(name: file, url: HFClient.downloadURL(repo: repo.id, file: c.model.name, revision: repo.revision), bytes: c.model.size + (c.mmproj?.size ?? 0), sha256: c.model.sha256)
+    }
+
     /// Remembers what is known about a file that is about to be downloaded.
     func expect(_ m: ModelRef) { if let f = m.file { pending[f] = m; save() } }
 
@@ -170,8 +193,10 @@ final class ModelLibrary: ObservableObject {
     func loadRemoteProfiles(from text: String) async {
         guard let url = URL(string: text), url.scheme == "https",
               let (d, _) = try? await URLSession.shared.data(from: url),
-              let extra = try? JSONDecoder().decode([ModelProfile].self, from: d) else { return }
+              let extra = try? JSONDecoder().decode([ModelProfile].self, from: d) else { engineLog("profiles: could not load \(text)"); return }
         profiles = extra + ModelLibrary.builtInProfiles
+        engineLog("profiles: \(extra.count) loaded")
+        for m in models where m.kind == .gguf { if let f = profile(for: m)?.format, f != m.format { var c = m; c.format = f; update(c) } }
     }
 
     nonisolated static func sha256(of url: URL) -> String? {

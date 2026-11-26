@@ -35,6 +35,7 @@ struct AppSettings: Codable, Equatable {
     var voiceID: String?
     var haptics = true
     var defaultPersona = Persona.defaults[0].id
+    var profilesURL: String?        // optional list of per-model fixes (see ModelProfile)
 }
 
 struct ConversationMeta: Codable, Identifiable, Equatable, Hashable {
@@ -141,9 +142,25 @@ final class AppModel: ObservableObject {
         memories = store.load("memories.json", as: [String].self) ?? []
         chats = store.load("index.json", as: [ConversationMeta].self) ?? []
         EngineService.shared.refreshFiles()
+        Downloader.shared.resume()
+        if let u = settings.profilesURL, !u.isEmpty { Task { await library.loadRemoteProfiles(from: u) } }
+        let env = ProcessInfo.processInfo.environment
+        if let repo = env["GARTH_DOWNLOAD"] {                    // test hook: fetch a repository's best-fit file
+            Task {
+                guard let r = try? await HFClient.repo(repo), let pick = DiscoverModel.best(r) else { engineLog("download: could not resolve \(repo)"); return }
+                engineLog("download: \(repo) -> \(pick.0.model.name) \(pick.1.level.rawValue) ctx \(pick.1.context) est \(pick.1.totalBytes >> 20) MB, vision \(pick.0.mmproj?.name ?? "none")")
+                library.download(pick.0, repo: r)
+            }
+        }
+        if let gone = env["GARTH_DELETE_MODEL"]?.lowercased(), let m = library.installed.first(where: { $0.id.lowercased().contains(gone) }) { library.delete(m) }
         pendingAsk = ProcessInfo.processInfo.environment["GARTH_ASK"]   // test hook
         if let c = ProcessInfo.processInfo.environment["GARTH_NCTX"].flatMap({ Int($0) }) { settings.contextSize = c }   // test hook
         if ProcessInfo.processInfo.environment["GARTH_TOOLS"] == "1" { settings.toolsEnabled = true }
+        if let t = ProcessInfo.processInfo.environment["GARTH_DELETE_CHATS"] {      // test hook: remove chats whose title starts with any of these (| separated)
+            let gone = { (c: ConversationMeta) in t.split(separator: "|").contains { c.title.hasPrefix($0) } }
+            for c in chats where gone(c) { store.deleteConversation(c.id) }
+            chats.removeAll(where: gone)
+        }
         if ProcessInfo.processInfo.environment["GARTH_RESET"] != nil {   // UI tests start clean
             for c in chats { store.deleteConversation(c.id) }
             chats = []; settings = AppSettings(); memories = []; personas = Persona.defaults

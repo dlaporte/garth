@@ -22,7 +22,15 @@ final class Downloader: NSObject, ObservableObject, URLSessionDownloadDelegate {
         return URLSession(configuration: c, delegate: self, delegateQueue: .main)
     }()
 
-    func resume() { session.getAllTasks { tasks in DispatchQueue.main.async { for t in tasks { if let n = t.taskDescription { self.progress[n] = self.progress[n] ?? 0 } } } } }
+    func resume() {
+        session.getAllTasks { tasks in
+            DispatchQueue.main.async {
+                for t in tasks { if let n = t.taskDescription { self.progress[n] = self.progress[n] ?? 0 } }
+                // finish any checksum that was interrupted
+                for n in self.expected.keys where self.progress[n] == nil && FileManager.default.fileExists(atPath: ChatStore.documents.appendingPathComponent(n).path) { self.verify(n) }
+            }
+        }
+    }
 
     static var freeBytes: Int64 {
         let v = try? ChatStore.documents.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
@@ -62,13 +70,25 @@ final class Downloader: NSObject, ObservableObject, URLSessionDownloadDelegate {
         try? FileManager.default.removeItem(at: dest)
         do { try FileManager.default.moveItem(at: location, to: dest); ModelFiles.excludeFromBackup(dest) }
         catch { errors[n] = error.localizedDescription; return }
-        guard let want = expected[n] else { return }
-        expected[n] = nil
+        engineLog("download: \(n) finished")
+        verify(n)
+    }
+
+    /// Files whose checksum has not been confirmed yet. They are not offered as models until it has.
+    var unverified: Set<String> { Set(expected.keys) }
+
+    /// Checks a finished file against its published checksum. The expectation stays on disk until the check
+    /// completes, so closing the app mid-check only postpones it.
+    private func verify(_ n: String) {
+        let dest = ChatStore.documents.appendingPathComponent(n)
+        guard let want = expected[n], !verifying.contains(n) else { return }
         verifying.insert(n)
-        DispatchQueue.global(qos: .utility).async {
+        DispatchQueue.global(qos: .userInitiated).async {
             let got = ModelLibrary.sha256(of: dest)
             DispatchQueue.main.async {
                 self.verifying.remove(n)
+                self.expected[n] = nil
+                engineLog("download: \(n) checksum \(got == want ? "verified" : "MISMATCH")")
                 if let got, got != want {
                     try? FileManager.default.removeItem(at: dest)
                     self.errors[n] = "The download was damaged (checksum mismatch) and was removed. Try again."
@@ -81,8 +101,8 @@ final class Downloader: NSObject, ObservableObject, URLSessionDownloadDelegate {
     func urlSession(_ s: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard let n = task.taskDescription else { return }
         progress[n] = nil
-        if let error, (error as NSError).code != NSURLErrorCancelled { errors[n] = error.localizedDescription }
-        Task { @MainActor in ModelLibrary.shared.scan() }
+        if let error, (error as NSError).code != NSURLErrorCancelled { errors[n] = error.localizedDescription; engineLog("download: \(n) failed \(error.localizedDescription)") }
+        Task { @MainActor in ModelLibrary.shared.scan(); engineLog("library: " + ModelLibrary.shared.installed.map { "\($0.id)\($0.mmproj != nil ? "+vision" : "")" }.joined(separator: ", ")) }
     }
 
     func urlSessionDidFinishEvents(forBackgroundURLSession s: URLSession) { backgroundCompletion?(); backgroundCompletion = nil }
