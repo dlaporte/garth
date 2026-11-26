@@ -137,12 +137,26 @@ final class EngineService: ObservableObject {
 
     /// Loads the model and pre-reads the system prompt in the background.
     func prewarm(context: Int, system: Segment?) {
-        guard !EngineService.mock, ModelFiles.model != nil else { return }
+        guard !EngineService.mock, !suspended, ModelFiles.model != nil else { return }
         Task {
             guard (try? await ensureLoaded(context: context)) != nil, let system, !busy else { return }
             queue.async { [engine] in try? engine.warm(system) }
         }
     }
+
+    /// True while something else needs the memory (Apple's image creator cannot run next to the model).
+    private(set) var suspended = false
+
+    /// Frees the model and returns once its memory is released. The next message loads it again.
+    func suspend() async {
+        guard !EngineService.mock else { return }
+        suspended = true
+        await withCheckedContinuation { (k: CheckedContinuation<Void, Never>) in queue.async { [engine] in engine.unload(); k.resume() } }
+        state = ModelFiles.model == nil ? .missingModel : .idle
+        loadedContext = 0
+    }
+
+    func resume() { suspended = false }
 
     func cancel() { engine.cancelFlag = true; mockCancelled = true }
 

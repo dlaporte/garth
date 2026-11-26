@@ -266,10 +266,14 @@ final class ImageSheet: NSObject, ImagePlaygroundViewController.Delegate {
         let vc = ImagePlaygroundViewController()
         vc.concepts = [.text(prompt)]
         vc.delegate = self
-        return await withCheckedContinuation { k in
+        // The image creator needs several GB; it crashes the app if the model is still in memory.
+        await EngineService.shared.suspend()
+        let result = await withCheckedContinuation { (k: CheckedContinuation<ToolResult, Never>) in
             waiting = k
             top.present(vc, animated: true)
         }
+        EngineService.shared.resume()
+        return result
     }
 
     private func finish(_ vc: UIViewController, _ result: ToolResult) {

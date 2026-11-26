@@ -103,6 +103,7 @@ final class ChatSession: ObservableObject, Identifiable {
             phase = "Loading model…"
             try await engine.ensureLoaded(context: settings.contextSize)
             for step in 0..<6 {
+                if step > 0 { phase = "Loading model…"; try await engine.ensureLoaded(context: settings.contextSize) }   // a tool may have unloaded it
                 let reply = Message(role: .assistant)
                 spokenLen = 0
                 messages.append(reply)
