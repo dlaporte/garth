@@ -82,6 +82,13 @@ final class GarthUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Gemma 3 1B"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Context window"].exists)
         app.navigationBars["Gemma 3 1B"].buttons["Done"].tap()
+        let models = app.collectionViews.element(boundBy: app.collectionViews.count - 1)
+        for _ in 0..<6 where !app.buttons["Add a server…"].isHittable { models.swipeUp() }
+        app.buttons["Add a server…"].tap()                         // the server form opens and cannot save without an address
+        XCTAssertTrue(app.navigationBars["Add a server"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.navigationBars["Add a server"].buttons["Save"].isEnabled)
+        app.navigationBars["Add a server"].buttons["Cancel"].tap()
+        for _ in 0..<6 where !app.staticTexts["Gemma 3 1B"].isHittable { models.swipeDown() }
         app.staticTexts["Gemma 3 1B"].tap()                       // use the second model
         app.navigationBars["Models"].buttons["Done"].tap()
         XCTAssertTrue(app.buttons["ModelSwitcher"].waitForExistence(timeout: 5))

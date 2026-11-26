@@ -55,6 +55,7 @@ struct ModelsView: View {
     @State private var importing = false
     @State private var notice: String?
     @State private var options: ModelRef?
+    @State private var addServer = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -86,7 +87,8 @@ struct ModelsView: View {
                 guard case .success(let url) = r else { return }
                 do { try library.importFile(url) } catch { notice = "\(error)" }
             }
-            .sheet(item: $options) { ModelOptionsView(id: $0.id) }
+            .sheet(item: $options) { m in if m.kind == .server { ServerFormView(existing: m) } else { ModelOptionsView(id: m.id) } }
+            .sheet(isPresented: $addServer) { ServerFormView(existing: nil) }
             .onAppear { dl.resume(); library.scan(); if library.installed.isEmpty && dl.progress.isEmpty { tab = 1 } }
         }
         .tint(Theme.accent)
@@ -161,8 +163,9 @@ struct ModelsView: View {
                         Text(AppleEngine.unavailableReason(.cloud) ?? "Apple's larger model. Your messages are sent to Apple's servers.").font(.caption).foregroundStyle(.secondary)
                     }
                 }.disabled(AppleEngine.unavailableReason(.cloud) != nil && !library.cloudEnabled)
+                Button { addServer = true } label: { Label("Add a server…", systemImage: "server.rack") }
             } header: { Text("Off this iPhone") } footer: {
-                Text("Everything above runs on the iPhone. This option does not: it is off unless you turn it on, and chats using it are marked in the model menu.")
+                Text("Everything above runs on the iPhone. These options do not: they are off unless you add them, and they are marked with a cloud in the model menu. A server is any computer running an OpenAI-compatible chat service, such as llama-server, Ollama or LM Studio.")
             }
             if engine.memoryMB > 0, engine.state == .ready {
                 Section { LabeledContent("Memory in use", value: "\(engine.memoryMB) MB") }
@@ -220,6 +223,77 @@ struct ModelOptionsView: View {
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
         }
         .tint(Theme.accent)
+    }
+}
+
+// MARK: a chat server
+
+struct ServerFormView: View {
+    let existing: ModelRef?
+    @ObservedObject var library = ModelLibrary.shared
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var address = ""
+    @State private var key = ""
+    @State private var model = ""
+    @State private var offered: [String] = []
+    @State private var status: String?
+    @State private var checking = false
+    @State private var tools = true
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Name", text: $name)
+                    TextField("Address, e.g. 192.168.1.10:8080", text: $address).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                    SecureField("API key (if the server needs one)", text: $key)
+                } footer: {
+                    Text("Messages you send with this model go to that server instead of staying on this iPhone. Plain http works for addresses on your own network; anything else needs https. The key is kept in the iPhone's keychain.")
+                }
+                Section {
+                    if offered.isEmpty { TextField("Model name", text: $model).textInputAutocapitalization(.never).autocorrectionDisabled() }
+                    else { Picker("Model", selection: $model) { ForEach(offered, id: \.self) { Text($0).tag($0) } } }
+                    Button { Task { await check() } } label: {
+                        HStack { Text("Check connection"); if checking { Spacer(); ProgressView() } }
+                    }.disabled(ServerEngine.base(address) == nil || checking)
+                    if let status { Text(status).font(.footnote).foregroundStyle(.secondary) }
+                    Toggle("Offer tools", isOn: $tools)
+                } footer: {
+                    Text("Checking asks the server which models it has. Turn tools off if the server or model does not support function calling. Photos are not sent to servers.")
+                }
+                if let existing {
+                    Section { Button("Remove this server", role: .destructive) { library.delete(existing); dismiss() } }
+                }
+            }
+            .navigationTitle(existing == nil ? "Add a server" : "Server").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Save") {
+                        let n = name.trimmingCharacters(in: .whitespaces)
+                        library.saveServer(existing, name: n.isEmpty ? (model.isEmpty ? "Server" : model) : n, url: address, model: model, key: key, tools: tools)
+                        dismiss()
+                    }.disabled(ServerEngine.base(address) == nil)
+                }
+            }
+            .onAppear {
+                guard let e = existing, address.isEmpty else { return }
+                name = e.name; address = e.serverURL ?? ""; model = e.serverModel ?? ""; key = ServerKeys.get(e.id) ?? ""; tools = e.supportsTools
+            }
+        }
+        .tint(Theme.accent)
+    }
+
+    private func check() async {
+        guard let base = ServerEngine.base(address) else { return }
+        checking = true; defer { checking = false }
+        do {
+            let names = try await ServerEngine.models(base: base, key: key)
+            offered = names
+            if !names.contains(model) { model = names.first ?? model }
+            status = names.isEmpty ? "Connected, but the server listed no models. Type the model name." : "Connected. \(names.count) model\(names.count == 1 ? "" : "s") available."
+        } catch { offered = []; status = "\(error)" }
     }
 }
 

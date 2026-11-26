@@ -225,7 +225,7 @@ struct ChatView: View {
                 if session.trimmedCount > 0 { Chip(icon: "scissors", text: "Trimmed", on: false).accessibilityLabel("Older messages trimmed from context") }
                 Spacer()
                 if let s = session.messages.last(where: { $0.stats != nil })?.stats {
-                    Text("\(s.contextUsed)/\(s.contextSize)").font(.caption2.monospacedDigit()).foregroundStyle(.tertiary)
+                    Text(s.contextSize > 0 ? "\(s.contextUsed)/\(s.contextSize)" : "\(s.contextUsed) tokens").font(.caption2.monospacedDigit()).foregroundStyle(.tertiary)
                 }
             }
         }
@@ -250,12 +250,15 @@ struct ChatView: View {
     private var modelSwitcher: some View {
         Menu {
             Picker("Model", selection: Binding(get: { library.activeID ?? "" }, set: { library.setActive($0) })) {
-                ForEach(library.installed) { m in Text(m.name).tag(m.id) }
+                ForEach(library.installed) { m in
+                    if m.onDevice { Text(m.name).tag(m.id) } else { Label(m.name, systemImage: "cloud").tag(m.id) }   // leaves this iPhone
+                }
             }
             Divider()
             Button { showSetup = true } label: { Label("Models…", systemImage: "square.stack.3d.up") }
         } label: {
             HStack(spacing: 4) {
+                if library.active?.onDevice == false { Image(systemName: "cloud").font(.caption).foregroundStyle(.secondary).accessibilityLabel("Off this iPhone") }
                 Text(library.active?.name ?? "No model").font(.headline).lineLimit(1)
                 Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
             }.foregroundStyle(.primary)
@@ -479,7 +482,7 @@ struct MessageRow: View {
                     ShareLink(item: message.content) { Image(systemName: "square.and.arrow.up") }.accessibilityLabel("Share reply")
                     if isLast && !session.generating { Button { session.regenerate() } label: { Image(systemName: "arrow.clockwise") }.accessibilityLabel("Regenerate") }
                     if let s = message.stats, s.tokens > 0 {
-                        Text(String(format: "%.1f tok/s · %d tokens", s.tokensPerSecond, s.tokens)).font(.caption2.monospacedDigit())
+                        Text(s.tokensPerSecond > 0 ? String(format: "%.1f tok/s · %d tokens", s.tokensPerSecond, s.tokens) : "\(s.tokens) tokens").font(.caption2.monospacedDigit())
                     }
                 }
                 .font(.footnote).foregroundStyle(.tertiary).padding(.top, 2)

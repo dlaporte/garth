@@ -38,7 +38,7 @@ final class ChatSession: ObservableObject, Identifiable {
         app.update(meta)
     }
 
-    func stop() { engine.cancel(); appleWork?.cancel() }
+    func stop() { engine.cancel(); appleWork?.cancel(); serverWork?.cancel() }
 
     // MARK: sending
 
@@ -274,6 +274,24 @@ final class ChatSession: ObservableObject, Identifiable {
             }
             do {
                 let stats: GenStats
+                if let m = app.library.active, m.kind == .server {
+                    // the server builds its own prompt and returns the reply already split into thinking, answer and tool calls
+                    guard let base = ServerEngine.base(m.serverURL ?? "") else { throw EngineError.server("This server has no usable address. Edit it in Models.") }
+                    phase = "Waiting for the server…"; progress = nil
+                    let msgs = window, key = ServerKeys.get(m.id), name = m.serverModel ?? ""
+                    let seq = Counter()
+                    let work = Task.detached { [weak self] in
+                        try await ServerEngine.chat(base: base, model: name, key: key, system: system, messages: msgs, tools: tools, params: params) { p in
+                            let n = seq.next(p)
+                            Task { @MainActor [weak self] in self?.apply(parsed: p, order: n, to: mid) }
+                        }
+                    }
+                    serverWork = work
+                    defer { serverWork = nil }
+                    let st = try await work.value
+                    apply(parsed: seq.last, order: .max, to: mid)       // the finished reply; nothing streamed may replace it
+                    return st
+                }
                 if template != nil {
                     var images: [Data] = []
                     let msgs = window.map { m -> Message in
@@ -350,6 +368,20 @@ final class ChatSession: ObservableObject, Identifiable {
         phase = p.thinkingOpen ? "Thinking…" : (p.toolCalls.isEmpty ? "" : "Calling tool…")
     }
 
+    private var serverWork: Task<GenStats, Error>?
+
+    /// A server's reply arrives already parsed; `order` guards against updates landing out of order.
+    private func apply(parsed p: PromptRenderer.Parsed, order: Int, to id: UUID) {
+        guard order >= appliedLen, let i = messages.lastIndex(where: { $0.id == id }) else { return }
+        appliedLen = order
+        messages[i].reasoning = p.reasoning
+        messages[i].content = p.content
+        messages[i].toolCalls = p.toolCalls
+        if speakStream { speakNewSentences(p.content, final: false) }
+        progress = nil
+        phase = p.thinkingOpen ? "Thinking…" : (p.toolCalls.isEmpty ? "" : "Calling tool…")
+    }
+
     var trimmedCount: Int { windowStart }
 
     // MARK: export
@@ -381,4 +413,14 @@ final class RawAccumulator: @unchecked Sendable {
     private let lock = NSLock()
     func append(_ s: String) -> String { lock.lock(); defer { lock.unlock() }; text += s; return text }
     var value: String { lock.lock(); defer { lock.unlock() }; return text }
+}
+
+
+/// Numbers streamed updates so a late one cannot replace a newer one.
+final class Counter: @unchecked Sendable {
+    private var n = 0
+    private var latest = PromptRenderer.Parsed()
+    private let lock = NSLock()
+    func next(_ p: PromptRenderer.Parsed) -> Int { lock.lock(); defer { lock.unlock() }; n += 1; latest = p; return n }
+    var last: PromptRenderer.Parsed { lock.lock(); defer { lock.unlock() }; return latest }
 }

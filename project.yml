@@ -52,6 +52,8 @@ targets:
         NSAlarmKitUsageDescription: Garth can set alarms and timers when you ask.
         NSAppleMusicUsageDescription: Garth can play music from your library when you ask.
         LSApplicationQueriesSchemes: [shortcuts]
+        NSLocalNetworkUsageDescription: Garth connects to a chat server on your network only if you add one in Models.
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
         NSLocationWhenInUseUsageDescription: Garth can use your city when you ask about things nearby.
     settings:
       base:

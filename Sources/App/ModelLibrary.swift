@@ -126,9 +126,18 @@ final class ModelLibrary: ObservableObject {
         for f in [m.file, m.mmproj].compactMap({ $0 }) where m.kind == .gguf && !shared.contains(f) {
             try? FileManager.default.removeItem(at: ModelLibrary.url(f))
         }
+        if m.kind == .server { ServerKeys.set(nil, for: m.id) }
         models.removeAll { $0.id == m.id }
         if wasActive { activeID = nil }
         scan()
+    }
+
+    /// A chat server the user runs or rents. Never added or chosen automatically: its chats leave the phone.
+    func saveServer(_ existing: ModelRef?, name: String, url: String, model: String, key: String, tools: Bool) {
+        var m = existing ?? ModelRef(id: "server:" + UUID().uuidString, kind: .server, name: name, supportsThinking: false)
+        m.name = name; m.serverURL = url; m.serverModel = model; m.supportsTools = tools
+        ServerKeys.set(key.isEmpty ? nil : key, for: m.id)
+        if existing == nil { add(m) } else { update(m) }
     }
 
     /// Apple's larger model runs in Apple's cloud, so it is only listed when the user asks for it.
@@ -206,5 +215,25 @@ final class ModelLibrary: ObservableObject {
         var hasher = SHA256()
         while let chunk = try? h.read(upToCount: 4 << 20), !chunk.isEmpty { hasher.update(data: chunk) }
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+
+/// API keys for the user's servers, kept in the keychain rather than in models.json.
+enum ServerKeys {
+    private static func query(_ id: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "garth.server", kSecAttrAccount as String: id]
+    }
+    static func get(_ id: String) -> String? {
+        var q = query(id); q[kSecReturnData as String] = true
+        var out: AnyObject?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
+        return String(data: d, encoding: .utf8)
+    }
+    static func set(_ key: String?, for id: String) {
+        SecItemDelete(query(id) as CFDictionary)
+        guard let key, !key.isEmpty else { return }
+        var q = query(id); q[kSecValueData as String] = Data(key.utf8); q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(q as CFDictionary, nil)
     }
 }

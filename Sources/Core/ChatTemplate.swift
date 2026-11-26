@@ -60,7 +60,7 @@ final class ChatTemplate: @unchecked Sendable {
         return p
     }
 
-    private static func text(_ v: Any) -> String {
+    static func text(_ v: Any) -> String {
         if let s = v as? String { return s }
         if let n = v as? NSNumber { return CFGetTypeID(n) == CFBooleanGetTypeID() ? (n.boolValue ? "true" : "false") : n.stringValue }
         let d = try? JSONSerialization.data(withJSONObject: v, options: [.fragmentsAllowed])
