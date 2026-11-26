@@ -344,8 +344,7 @@ struct EmptyChat: View {
             Group {
                 if persona.id == Persona.defaults[0].id {
                     // the default persona wears the app's own icon
-                    Image("Logo").resizable().frame(width: 92, height: 92).clipShape(RoundedRectangle(cornerRadius: 21, style: .continuous))
-                        .shadow(color: .black.opacity(0.18), radius: 8, y: 4)
+                    GarthMark(size: 132)
                 } else {
                     ZStack {
                         Circle().fill(Theme.gradient).frame(width: 84, height: 84)
