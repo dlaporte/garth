@@ -74,4 +74,5 @@ Launch-time test hooks (environment variables): `GARTH_ASK`, `GARTH_NCTX`, `GART
   `Core/ServerEngine.swift` streams `/chat/completions`; the API key lives in the keychain. Text only, opt-in, never
   chosen automatically. Plain http is allowed for local-network addresses only (`NSAllowsLocalNetworking`).
 - Chats never leave the phone unless you pick an off-phone model, which the model menu marks with a cloud. Discover and
-  downloads contact huggingface.co; Apple Private Cloud sends that chat to Apple; a server gets the chats you send it.
+  downloads contact huggingface.co; Apple Private Cloud sends that chat to Apple; a server gets the whole
+  chat it is used for: messages, the system prompt with saved memories, and tool results.

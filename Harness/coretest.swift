@@ -187,6 +187,9 @@ import Foundation
         var bon = ModelRef(id: "b", name: "Bonsai", bytes: 5_993_834_848, format: .bonsai); bon.fewerTools = true
         check("bonsai keeps the full tool list", !bon.usesFewerTools)
         check("large model keeps the full list", !ModelRef(id: "x", name: "x", bytes: 9_000_000_000, parameterCount: 27_000_000_000).usesFewerTools)
+        let srv = ModelRef(id: "server:1", kind: .server, name: "s")
+        check("server gets the full list minus photos", !srv.usesFewerTools && !srv.toggles(ToolToggles()).photos && srv.toggles(ToolToggles()).contacts)
+        check("bonsai toggles are untouched", ModelRef(id: "b", name: "b", format: .bonsai).toggles(ToolToggles()) == ToolToggles())
         let full = ToolCatalog.specs(ToolToggles()).count, short = ToolCatalog.specs(ToolToggles().reduced).count
         check("short list is shorter and keeps calculate", short < full && ToolCatalog.specs(ToolToggles().reduced).contains { $0.name == "calculate" }, "\(short) of \(full)")
         print(failures == 0 ? "ALL PASS" : "\(failures) FAILED")

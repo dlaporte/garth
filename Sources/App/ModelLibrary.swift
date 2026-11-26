@@ -92,7 +92,7 @@ final class ModelLibrary: ObservableObject {
             for f in [out[i].file, out[i].mmproj].compactMap({ $0 }) { ModelFiles.excludeFromBackup(ModelLibrary.url(f)) }
         }
         if activeID == nil || !out.contains(where: { $0.id == activeID }) {
-            activeID = (out.first { $0.format == .bonsai } ?? out.first)?.id
+            activeID = (out.first { $0.kind == .gguf && $0.format == .bonsai } ?? out.first { $0.onDevice })?.id   // never fall back to a model that leaves the phone
         }
         if out != models { models = out }
         save()
@@ -114,7 +114,7 @@ final class ModelLibrary: ObservableObject {
 
     func add(_ m: ModelRef) {
         if let i = models.firstIndex(where: { $0.id == m.id }) { models[i] = m } else { models.append(m) }
-        if activeID == nil { activeID = m.id }
+        if activeID == nil, m.onDevice { activeID = m.id }       // an off-phone model is only ever chosen by hand
         save()
         EngineService.shared.refreshFiles()
     }

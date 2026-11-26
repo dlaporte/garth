@@ -40,6 +40,12 @@ struct ModelRef: Codable, Identifiable, Equatable, Hashable {
         }
     }
     /// Bonsai always gets the full list: its saved start-up state depends on it.
+    /// The tools this model is offered, out of those switched on in Settings.
+    func toggles(_ t: ToolToggles) -> ToolToggles {
+        var t = usesFewerTools ? t.reduced : t
+        if !hasVision && !(kind == .gguf && format == .bonsai) { t.photos = false }      // it could not look at them
+        return t
+    }
     var usesFewerTools: Bool { !(kind == .gguf && format == .bonsai) && (fewerTools ?? isSmall) }
 
     var onDevice: Bool { kind == .gguf || kind == .apple }

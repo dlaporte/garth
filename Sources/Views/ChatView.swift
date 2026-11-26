@@ -271,7 +271,7 @@ struct ChatView: View {
     /// Things to try, limited to what the current model and the enabled tools can do.
     private var ideas: [(String, String)] {
         let m = library.active
-        let t = app.settings.tools
+        let t = m?.toggles(app.settings.tools) ?? app.settings.tools
         let tools = app.settings.toolsEnabled && (m?.supportsTools ?? true)
         var out: [(String, String)] = []
         if tools, t.calendar { out.append(("calendar", "What's on my calendar tomorrow?")) }

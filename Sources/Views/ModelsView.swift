@@ -249,7 +249,7 @@ struct ServerFormView: View {
                     TextField("Address, e.g. 192.168.1.10:8080", text: $address).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                     SecureField("API key (if the server needs one)", text: $key)
                 } footer: {
-                    Text("Messages you send with this model go to that server instead of staying on this iPhone. Plain http works for addresses on your own network; anything else needs https. The key is kept in the iPhone's keychain.")
+                    Text("Chats with this model go to that server instead of staying on this iPhone: your messages, your instructions and saved memories, and whatever tools return (calendar, reminders, contacts, location and the like). Plain http works for addresses on your own network; anything else needs https. The key is kept in the iPhone's keychain.")
                 }
                 Section {
                     if offered.isEmpty { TextField("Model name", text: $model).textInputAutocapitalization(.never).autocorrectionDisabled() }

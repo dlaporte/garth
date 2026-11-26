@@ -89,7 +89,7 @@ final class ChatSession: ObservableObject, Identifiable {
 
     private func activeTools(_ model: ModelRef? = nil) -> [ToolSpec] {
         guard app.settings.toolsEnabled else { return [] }
-        return ToolRegistry.specs(model?.usesFewerTools == true ? app.settings.tools.reduced : app.settings.tools)
+        return ToolRegistry.specs(model?.toggles(app.settings.tools) ?? app.settings.tools)
     }
 
     private func assistantLoop(speak: Bool) async {
