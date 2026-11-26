@@ -116,27 +116,27 @@ private struct Sidebar: View {
                 Spacer()
             }.padding(.horizontal, 16).padding(.top, 10)
 
-            Menu {
-                Section("New chat as") {
-                    ForEach(app.personas) { p in Button { newChat(p.id) } label: { Label(p.name, systemImage: p.symbol) } }
-                }
-                Button { newTemporary() } label: { Label("Temporary Chat (not saved)", systemImage: "eye.slash") }
-            } label: {
-                Label("New chat", systemImage: "square.and.pencil").font(.headline).foregroundStyle(.white)
-                    .frame(maxWidth: .infinity).padding(.vertical, 13)
-                    .background(Theme.gradient, in: RoundedRectangle(cornerRadius: 14))
-            } primaryAction: { newChat(nil) }
-            .accessibilityLabel("New chat").accessibilityIdentifier("DrawerNewChat")
-            .padding(.horizontal, 16).padding(.top, 14)
+            HStack(spacing: 10) {
+                Menu {
+                    Section("New chat as") {
+                        ForEach(app.personas) { p in Button { newChat(p.id) } label: { Label(p.name, systemImage: p.symbol) } }
+                    }
+                    Button { newTemporary() } label: { Label("Temporary Chat (not saved)", systemImage: "eye.slash") }
+                } label: {
+                    Image(systemName: "square.and.pencil").font(.system(size: 18, weight: .medium)).foregroundStyle(Theme.accent)
+                        .frame(width: 40, height: 40).background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+                } primaryAction: { newChat(nil) }
+                .accessibilityLabel("New chat").accessibilityIdentifier("DrawerNewChat")
 
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search chats", text: $search).autocorrectionDisabled()
-                if !search.isEmpty { Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }.foregroundStyle(.tertiary) }
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("Search chats", text: $search).autocorrectionDisabled()
+                    if !search.isEmpty { Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }.foregroundStyle(.tertiary) }
+                }
+                .padding(.horizontal, 12).frame(height: 40)
+                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
             }
-            .padding(.horizontal, 12).padding(.vertical, 9)
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
-            .padding(.horizontal, 16).padding(.top, 10)
+            .padding(.horizontal, 16).padding(.top, 14)
 
             List {
                 ForEach(groups, id: \.0) { g in
