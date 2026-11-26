@@ -78,6 +78,7 @@ final class ModelLibrary: ObservableObject {
         for i in out.indices where out[i].kind == .gguf {
             guard let file = out[i].file else { continue }
             out[i].bytes = size(file)
+            if out[i].format != .bonsai { out[i].name = ModelRef.displayName(file: file) }
             if let p = out[i].mmproj, !names.contains(p), !downloading.contains(p) { out[i].mmproj = nil }
             if out[i].mmproj == nil {
                 // a file copied in by hand: pair it with a projector that shares most of the model's name

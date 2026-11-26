@@ -54,12 +54,16 @@ struct ModelRef: Codable, Identifiable, Equatable, Hashable {
         return gb >= 1 ? String(format: "%.1f GB", gb) : String(format: "%.0f MB", Double(bytes) / 1_000_000)
     }
 
-    /// "Ternary-Bonsai-2.5-27B-PTQ1_0.gguf" -> "Ternary Bonsai 2.5 27B"
+    /// "gemma-3-4b-it-Q4_K_M.gguf" -> "Gemma 3 4B": drops the packing and training-style suffixes and tidies the case.
     static func displayName(file: String) -> String {
         var s = (file as NSString).deletingPathExtension
-        if let r = s.range(of: #"[-._](PTQ\d_\d|IQ\d_\w+|Q\d(_\w+)*|[Ff]16|[Ff]32|BF16)$"#, options: .regularExpression) { s.removeSubrange(r) }
-        s = s.replacingOccurrences(of: "-GGUF", with: "", options: .caseInsensitive)
-        return s.replacingOccurrences(of: "-", with: " ").replacingOccurrences(of: "_", with: " ")
+        if let r = s.range(of: #"[-._]((UD-)?(PTQ|PQ)\d_\d|(UD-)?IQ\d_\w+|(UD-)?Q\d(_\w+)*|[Ff]16|[Ff]32|BF16|\d(\.\d)?bpw)$"#, options: .regularExpression) { s.removeSubrange(r) }
+        let drop: Set<String> = ["it", "instruct", "chat", "gguf"]       // "it" = instruction-tuned; noise in a title
+        let words = s.split(whereSeparator: { $0 == "-" || $0 == "_" || $0 == " " }).map(String.init).filter { !drop.contains($0.lowercased()) }
+        return words.map { w in
+            if w.range(of: #"^\d+(\.\d+)?[bmk]$"#, options: [.regularExpression, .caseInsensitive]) != nil { return w.uppercased() }   // 4b -> 4B
+            return w == w.lowercased() ? w.prefix(1).uppercased() + w.dropFirst() : w
+        }.joined(separator: " ")
     }
 
     static func isBonsai25(_ file: String) -> Bool { file.lowercased().contains("bonsai-2.5") }

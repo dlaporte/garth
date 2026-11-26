@@ -26,9 +26,6 @@ struct SettingsView: View {
                     Picker("Context window", selection: $app.settings.contextSize) {
                         Text("4K tokens").tag(4096); Text("8K tokens").tag(8192); Text("16K tokens").tag(16384)
                     }
-                    TextField("Model fixes list (optional https link)", text: Binding(get: { app.settings.profilesURL ?? "" }, set: { app.settings.profilesURL = $0.isEmpty ? nil : $0 }))
-                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).font(.footnote)
-                        .onSubmit { if let u = app.settings.profilesURL { Task { await library.loadRemoteProfiles(from: u) } } }
                     if engine.memoryMB > 0 { LabeledContent("Memory in use", value: "\(engine.memoryMB) MB of 6,144 MB") }
                     if engine.state == .ready && !EngineService.mock { Button("Unload model from memory") { engine.unload() } }
                 } header: { Text("Model") } footer: {
@@ -109,6 +106,9 @@ struct SettingsView: View {
                 Section {
                     Toggle("Haptics", isOn: $app.settings.haptics)
                     Button("Delete all chats", role: .destructive) { confirmDelete = true }
+                    TextField("Model fixes list (optional https link)", text: Binding(get: { app.settings.profilesURL ?? "" }, set: { app.settings.profilesURL = $0.isEmpty ? nil : $0 }))
+                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).font(.footnote)
+                        .onSubmit { if let u = app.settings.profilesURL { Task { await library.loadRemoteProfiles(from: u) } } }
                 } header: { Text("General") } footer: {
                     Text("Garth \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0") · No account, no analytics. Chats are stored only on this iPhone.")
                 }
