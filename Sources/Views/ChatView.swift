@@ -183,7 +183,7 @@ struct ChatView: View {
                 Menu {
                     Picker("Thinking", selection: $app.settings.think) { ForEach(ThinkMode.allCases) { Text($0.label).tag($0) } }
                 } label: { Chip(icon: "brain", text: "Think: \(app.settings.think.label)", on: app.settings.think != .off) }
-                Button { app.settings.toolsEnabled.toggle() } label: { Chip(icon: "wrench.and.screwdriver", text: "Tools", on: app.settings.toolsEnabled) }
+                if !ToolCatalog.specs(app.settings.tools).isEmpty { Button { app.settings.toolsEnabled.toggle() } label: { Chip(icon: "wrench.and.screwdriver", text: "Tools", on: app.settings.toolsEnabled) } }
                 if session.temporary { Chip(icon: "eye.slash", text: "Temporary", on: true) }
                 if session.trimmedCount > 0 { Chip(icon: "scissors", text: "Trimmed", on: false).accessibilityLabel("Older messages trimmed from context") }
                 Spacer()

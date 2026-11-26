@@ -45,19 +45,16 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Toggle("Let Qwensai use tools", isOn: $app.settings.toolsEnabled)
-                    if app.settings.toolsEnabled {
-                        Toggle(isOn: $app.settings.tools.calendar) { Label("Calendar", systemImage: "calendar") }
-                        Toggle(isOn: $app.settings.tools.reminders) { Label("Reminders", systemImage: "checklist") }
-                        Toggle(isOn: $app.settings.tools.contacts) { Label("Contacts", systemImage: "person.crop.circle") }
-                        Toggle(isOn: $app.settings.tools.photos) { Label("Recent photos", systemImage: "photo.on.rectangle") }
-                        Toggle(isOn: $app.settings.tools.location) { Label("Location", systemImage: "location.fill") }
-                        Toggle(isOn: $app.settings.tools.imageGeneration) { Label("Image generation", systemImage: "paintbrush.pointed.fill") }
-                        Toggle(isOn: $app.settings.tools.memory) { Label("Memory", systemImage: "brain") }
-                        Toggle(isOn: $app.settings.tools.web) { Label("Web search, pages and weather", systemImage: "globe") }
-                    }
-                } header: { Text("Tools") } footer: {
-                    Text("Everything runs on this iPhone except the web tools, which send your search terms and page requests to the internet (DuckDuckGo, Open-Meteo and the sites you ask for). iOS asks for permission the first time each app is used. Image generation uses Apple's Image Playground and needs Apple Intelligence. Changing tools makes the next chat take a little longer to start.")
+                    Toggle(isOn: $app.settings.tools.calendar) { Label("Calendar", systemImage: "calendar") }
+                    Toggle(isOn: $app.settings.tools.reminders) { Label("Reminders", systemImage: "checklist") }
+                    Toggle(isOn: $app.settings.tools.contacts) { Label("Contacts", systemImage: "person.crop.circle") }
+                    Toggle(isOn: $app.settings.tools.photos) { Label("Recent photos", systemImage: "photo.on.rectangle") }
+                    Toggle(isOn: $app.settings.tools.location) { Label("Location", systemImage: "location.fill") }
+                    Toggle(isOn: $app.settings.tools.imageGeneration) { Label("Image generation", systemImage: "paintbrush.pointed.fill") }
+                    Toggle(isOn: $app.settings.tools.memory) { Label("Memory", systemImage: "brain") }
+                    Toggle(isOn: $app.settings.tools.web) { Label("Web search, pages and weather", systemImage: "globe") }
+                } header: { Text("Tools Qwensai may use") } footer: {
+                    Text("Switch tools on or off for a reply with the Tools button above the message box. Everything runs on this iPhone except the web tools, which send your search terms and page requests to the internet (DuckDuckGo, Open-Meteo and the sites you ask for). iOS asks for permission the first time each app is used. Image generation uses Apple's Image Playground and needs Apple Intelligence. Changing tools makes the next chat take a little longer to start.")
                 }
 
                 if app.settings.tools.memory {
