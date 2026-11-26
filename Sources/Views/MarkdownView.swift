@@ -190,10 +190,25 @@ struct CodeBlock: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 Text(code).font(.system(.footnote, design: .monospaced)).textSelection(.enabled).padding(12)
             }
+            if previewable {
+                Button { preview = true } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "play.rectangle.fill").font(.title3)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Open in Canvas").font(.subheadline.weight(.semibold))
+                            Text("Run this page inside Qwensai").font(.caption2).opacity(0.85)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+                    }
+                    .foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 10)
+                    .frame(maxWidth: .infinity).background(Theme.gradient)
+                }.buttonStyle(.plain).accessibilityLabel("Open in Canvas")
+            }
         }
         .background(Theme.bubble)
         .clipShape(RoundedRectangle(cornerRadius: 12))
-        .sheet(isPresented: $preview) { CanvasView(code: code, isSVG: lang == "svg" || code.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("<svg")) }
+        .fullScreenCover(isPresented: $preview) { CanvasView(code: code, isSVG: lang == "svg" || code.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("<svg")) }
     }
 }
 
@@ -210,6 +225,13 @@ struct CanvasView: View {
            : "<meta name='viewport' content='width=device-width,initial-scale=1'>" + code)
     }
 
+    /// The page as a file, so it can be saved to Files or sent to another device and opened in a browser.
+    var fileURL: URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(isSVG ? "qwensai-canvas.svg" : "qwensai-canvas.html")
+        try? (isSVG ? code : html).write(to: url, atomically: true, encoding: .utf8)
+        return url
+    }
+
     var body: some View {
         NavigationStack {
             Group {
@@ -222,7 +244,7 @@ struct CanvasView: View {
                 ToolbarItem(placement: .principal) {
                     Picker("", selection: $showCode) { Text("Preview").tag(false); Text("Code").tag(true) }.pickerStyle(.segmented).frame(width: 180)
                 }
-                ToolbarItem(placement: .topBarTrailing) { ShareLink(item: code) }
+                ToolbarItem(placement: .topBarTrailing) { ShareLink(item: fileURL).accessibilityLabel("Share page") }
             }
         }
     }
