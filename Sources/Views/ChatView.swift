@@ -91,7 +91,15 @@ struct ChatView: View {
             Button("Resend") { session.editLast(editText) }
         } message: { Text("The reply will be written again from this point.") }
         .onChange(of: dictation.transcript) { _, t in if dictation.listening && !showVoice { draft = t } }
-        .onAppear { consumePending() }
+        .onAppear {
+            consumePending()
+            // a fresh chat: read the instructions now, while the user is still typing
+            if session.messages.isEmpty && !session.generating { app.prewarm(persona: session.meta.personaID, force: true) }
+        }
+        .onChange(of: app.settings) { _, _ in
+            // tools, thinking mode or context changed: the instructions are different, so read them again early
+            if session.messages.isEmpty && !session.generating { app.prewarm(persona: session.meta.personaID, force: true) }
+        }
         .onChange(of: app.pendingVoice) { _, _ in consumePending() }
         .onDisappear { if dictation.listening { dictation.stop() } }
     }

@@ -347,8 +347,12 @@ final class LlamaEngine {
     }
 
     /// Reads (or restores) a system prompt ahead of the first message so the user does not wait for it.
-    func warm(_ seg: Segment) throws {
-        guard ctx != nil, seg.isSystem, nPast == 0, committed.isEmpty else { return }
+    /// Reads the system prompt ahead of the first message. With `force`, whatever conversation is in memory is
+    /// dropped first (used when a new chat is opened, since that chat would have to start over anyway).
+    func warm(_ seg: Segment, force: Bool = false) throws {
+        guard ctx != nil, seg.isSystem else { return }
+        if committed == [seg.key] { return }                       // already read and nothing after it
+        if nPast != 0 || !committed.isEmpty { guard force else { return }; resetMemory() }
         if restorePrefix(seg) { return }
         cancelFlag = false
         do { try decode(tokenize(seg.text), logitsLast: false) } catch { resetMemory(); throw error }

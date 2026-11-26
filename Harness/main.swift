@@ -36,6 +36,17 @@ func run(_ msgs: inout [Message], system: String = "", tools: [ToolSpec] = [], t
 }
 
 switch args[3] {
+case "warm":
+    // a new chat opened after another conversation: the forced pre-read should leave only the user turn to read
+    let sys = "You are Garth, a thoughtful assistant that runs entirely on this iPhone."
+    let tools = ToolCatalog.specs(ToolToggles())
+    var a = [Message(role: .user, content: "My dog is named Biscuit. Reply with just OK.")]
+    try run(&a, system: sys, tools: tools, maxTokens: 20)
+    let seg = PromptRenderer.systemSegment(system: sys, tools: tools, think: .off)!
+    let t0 = Date(); try engine.warm(seg, force: true); print(String(format: "forced warm took %.1fs", Date().timeIntervalSince(t0)))
+    let t1 = Date(); try engine.warm(seg, force: true); print(String(format: "second warm took %.3fs (should be ~0)", Date().timeIntervalSince(t1)))
+    var b = [Message(role: .user, content: "What is my dog's name? If you don't know, say UNKNOWN.")]
+    try run(&b, system: sys, tools: tools, maxTokens: 30)
 case "trace":
     // streams an HTML reply and reports every step where the shown content would shrink or lose a line
     let segs = PromptRenderer.render(system: "", tools: [], think: .off, messages: [Message(role: .user, content: "Create an HTML calculator")]) { _ in nil }

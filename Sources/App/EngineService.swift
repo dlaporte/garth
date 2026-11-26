@@ -136,11 +136,11 @@ final class EngineService: ObservableObject {
     }
 
     /// Loads the model and pre-reads the system prompt in the background.
-    func prewarm(context: Int, system: Segment?) {
+    func prewarm(context: Int, system: Segment?, force: Bool = false) {
         guard !EngineService.mock, !suspended, ModelFiles.model != nil else { return }
         Task {
             guard (try? await ensureLoaded(context: context)) != nil, let system, !busy else { return }
-            queue.async { [engine] in try? engine.warm(system) }
+            queue.async { [engine] in try? engine.warm(system, force: force) }
         }
     }
 

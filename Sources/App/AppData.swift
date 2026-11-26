@@ -193,11 +193,13 @@ final class AppModel: ObservableObject {
 
     func stopAll() { for s in sessions.values { s.stop() }; EngineService.shared.cancel() }
 
-    func prewarm() {
-        let p = persona(settings.defaultPersona)
+    /// Loads the model and reads the instructions before the user sends anything. `force` is for an empty chat
+    /// that is on screen: it replaces whatever earlier conversation the model still holds.
+    func prewarm(persona id: UUID? = nil, force: Bool = false) {
+        let p = persona(id ?? settings.defaultPersona)
         let tools = settings.toolsEnabled ? ToolRegistry.specs(settings.tools) : []
         EngineService.shared.prewarm(context: settings.contextSize,
-                                     system: PromptRenderer.systemSegment(system: systemPrompt(for: p), tools: tools, think: settings.think))
+                                     system: PromptRenderer.systemSegment(system: systemPrompt(for: p), tools: tools, think: settings.think), force: force)
     }
 
     /// System prompt = persona + stable context. Date is day-granular so the cached prefix survives the day.
