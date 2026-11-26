@@ -97,6 +97,7 @@ final class ChatSession: ObservableObject, Identifiable {
         let system = app.systemPrompt(for: persona)
         let tools = activeTools()
         speakStream = speak
+        Speaker.shared.muted = false
         if speak { Speaker.shared.beginStream(settings: settings) }
         defer { if speak { speakStream = false; Speaker.shared.endStream() } }
         do {

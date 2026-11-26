@@ -25,7 +25,7 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
 
     func speak(_ text: String, settings: AppSettings) {
         let t = Speaker.plain(text)
-        guard !t.isEmpty else { onFinish?(); return }
+        guard !t.isEmpty, !muted else { onFinish?(); return }
         stop()
         if manageSession {
             try? AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth, .duckOthers])
@@ -48,10 +48,13 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     private var pending = 0
     private var streamSettings: AppSettings?
 
+    /// Set for one turn when a tool has started music: speaking over it would stop or duck the playback.
+    var muted = false
+
     func beginStream(settings: AppSettings) { stop(); streamSettings = settings; streamOpen = true }
 
     func enqueue(_ text: String) {
-        guard streamOpen, let settings = streamSettings else { return }
+        guard streamOpen, !muted, let settings = streamSettings else { return }
         let t = Speaker.plain(text)
         guard !t.isEmpty else { return }
         let u = AVSpeechUtterance(string: t)
@@ -108,6 +111,15 @@ final class Dictation: ObservableObject {
     /// True when echo cancellation was actually switched on for the current session.
     private(set) var echoActive = false
     var silenceSeconds = 1.8
+    /// True after a tool started music: the microphone stays off (an open mic session stops the music) until the user taps.
+    @Published var mediaHold = false
+
+    /// Stops listening and hands the audio session back so other audio can play.
+    func releaseForMedia() {
+        mediaHold = true
+        stop()
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
 
     private let recognizer = SFSpeechRecognizer()
     private let audio = AVAudioEngine()

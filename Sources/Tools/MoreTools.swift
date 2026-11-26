@@ -344,6 +344,13 @@ final class ComposeTools: NSObject, MFMessageComposeViewControllerDelegate, MFMa
 
 @MainActor
 enum MusicTools {
+    /// Garth's own voice and microphone would stop or duck the music, so both go quiet for this turn.
+    static func quietForMusic() {
+        Speaker.shared.muted = true
+        Speaker.shared.stop()
+        Dictation.shared.releaseForMedia()
+    }
+
     static func play(query: String?, action: String?) async -> ToolResult {
         let status = await MPMediaLibrary.requestAuthorization()
         guard status == .authorized else { return ToolResult(text: "Error: the user has not allowed access to their music library.") }
@@ -351,7 +358,7 @@ enum MusicTools {
         if let a = action?.lowercased(), !a.isEmpty, (query ?? "").isEmpty {
             switch a {
             case "pause", "stop": player.pause(); return ToolResult(text: "Paused.")
-            case "resume", "play": player.play(); return ToolResult(text: "Playing.")
+            case "resume", "play": quietForMusic(); player.play(); return ToolResult(text: "Playing.")
             case "next", "skip": player.skipToNextItem(); return ToolResult(text: "Skipped to the next track.")
             case "previous", "back": player.skipToPreviousItem(); return ToolResult(text: "Went back a track.")
             default: return ToolResult(text: "Error: action must be pause, resume, next or previous.")
@@ -370,6 +377,7 @@ enum MusicTools {
         if found.isEmpty { found = items(.albums(), MPMediaItemPropertyAlbumTitle); what = "the album \"\(found.first?.albumTitle ?? q)\"" }
         if found.isEmpty { found = items(.songs(), MPMediaItemPropertyTitle); what = "\"\(found.first?.title ?? q)\"" + (found.first?.artist.map { " by \($0)" } ?? "") }
         guard !found.isEmpty else { return ToolResult(text: "Nothing in the user's music library matches \"\(q)\". Only music added to their library can be played.") }
+        quietForMusic()
         player.setQueue(with: MPMediaItemCollection(items: found))
         player.play()
         return ToolResult(text: "Playing \(what) (\(found.count) track\(found.count == 1 ? "" : "s")).")

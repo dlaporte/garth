@@ -13,6 +13,7 @@ struct VoiceModeView: View {
     @State private var interrupted = false
 
     var state: String {
+        if dictation.mediaHold && !session.generating { return "Music is playing — tap to talk" }
         if session.generating { return session.phase.isEmpty ? "Answering…" : session.phase }
         if dictation.listening && interrupted && !dictation.transcript.isEmpty { return dictation.transcript }
         if speaker.speaking { return dictation.echoActive ? "Speaking — just talk to interrupt" : "Speaking — tap to interrupt" }
@@ -63,7 +64,7 @@ struct VoiceModeView: View {
     }
 
     private func listen() {
-        guard active, !dictation.listening else { return }
+        guard active, !dictation.listening, !dictation.mediaHold else { return }
         // without echo cancellation the microphone would hear the reply, so wait until it is quiet
         if !dictation.echoActive && (session.generating || speaker.speaking) { return }
         Task { await dictation.start() }
@@ -77,12 +78,14 @@ struct VoiceModeView: View {
         Task {
             for _ in 0..<40 where session.generating { try? await Task.sleep(nanoseconds: 100_000_000) }
             guard active else { return }
+            dictation.mediaHold = false
             session.send(text, speak: true)
             listen()
         }
     }
 
     private func tap() {
+        if dictation.mediaHold { dictation.mediaHold = false; listen(); return }
         if speaker.speaking { speaker.stop(); listen() }
         else if session.generating { session.stop() }
         else if dictation.listening {
@@ -96,7 +99,7 @@ struct VoiceModeView: View {
         active = false
         dictation.onSilence = nil; speaker.onFinish = nil
         dictation.stop(); speaker.stop()
-        dictation.echoCancel = false; dictation.silenceSeconds = 1.8; speaker.manageSession = true
+        dictation.echoCancel = false; dictation.silenceSeconds = 1.8; speaker.manageSession = true; dictation.mediaHold = false
     }
 
     private func close() { teardown(); dismiss() }
