@@ -1,6 +1,6 @@
 import AppKit
 
-// Qwensai icon: an enso-like brushed ring (the Q, and the bonsai's canopy) whose tail is the trunk
+// Garth icon: an enso-like brushed ring (the Q, and the bonsai's canopy) whose tail is the trunk
 // sweeping down into a shallow pot. Jade on deep ink green, with a single leaf.
 let S: CGFloat = 1024
 let cs = CGColorSpaceCreateDeviceRGB()

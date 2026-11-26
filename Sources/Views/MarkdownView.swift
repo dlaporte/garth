@@ -196,7 +196,7 @@ struct CodeBlock: View {
                         Image(systemName: "play.rectangle.fill").font(.title3)
                         VStack(alignment: .leading, spacing: 1) {
                             Text("Open in Canvas").font(.subheadline.weight(.semibold))
-                            Text("Run this page inside Qwensai").font(.caption2).opacity(0.85)
+                            Text("Run this page inside Garth").font(.caption2).opacity(0.85)
                         }
                         Spacer()
                         Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
@@ -227,7 +227,7 @@ struct CanvasView: View {
 
     /// The page as a file, so it can be saved to Files or sent to another device and opened in a browser.
     var fileURL: URL {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(isSVG ? "qwensai-canvas.svg" : "qwensai-canvas.html")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(isSVG ? "garth-canvas.svg" : "garth-canvas.html")
         try? (isSVG ? code : html).write(to: url, atomically: true, encoding: .utf8)
         return url
     }

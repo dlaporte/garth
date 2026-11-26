@@ -252,7 +252,7 @@ enum HealthTools {
 // MARK: - alarms and timers
 
 @available(iOS 26.0, *)
-struct QwensaiAlarm: AlarmMetadata {}
+struct GarthAlarm: AlarmMetadata {}
 
 enum AlarmTools {
     static func set(time: String?, minutes: String?, label: String?) async -> ToolResult {
@@ -264,11 +264,11 @@ enum AlarmTools {
         guard date > Date() else { return ToolResult(text: "Error: that time has already passed.") }
         do {
             guard try await AlarmManager.shared.requestAuthorization() == .authorized else {
-                return ToolResult(text: "Error: the user has not allowed Qwensai to set alarms (Settings > Apps > Qwensai).")
+                return ToolResult(text: "Error: the user has not allowed Garth to set alarms (Settings > Apps > Garth).")
             }
             let title = (label?.isEmpty == false ? label! : (minutes != nil ? "Timer" : "Alarm"))
             let alert = AlarmPresentation.Alert(title: LocalizedStringResource(stringLiteral: title))
-            let attrs = AlarmAttributes<QwensaiAlarm>(presentation: AlarmPresentation(alert: alert), tintColor: Theme.accent)
+            let attrs = AlarmAttributes<GarthAlarm>(presentation: AlarmPresentation(alert: alert), tintColor: Theme.accent)
             _ = try await AlarmManager.shared.schedule(id: UUID(), configuration: .alarm(schedule: .fixed(date), attributes: attrs))
             let f = DateFormatter(); f.dateFormat = "EEE yyyy-MM-dd HH:mm"
             return ToolResult(text: "\"\(title)\" will ring at \(f.string(from: date)).")

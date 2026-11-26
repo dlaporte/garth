@@ -88,7 +88,7 @@ enum ToolRegistry {
     static func execute(_ call: ToolCall, app: AppModel) async -> ToolResult {
         let a = call.arguments.mapValues { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         let t = app.settings.tools
-        func off(_ what: String) -> ToolResult { ToolResult(text: "Error: \(what) access is turned off in Qwensai's settings.") }
+        func off(_ what: String) -> ToolResult { ToolResult(text: "Error: \(what) access is turned off in Garth's settings.") }
         do {
             switch call.name {
             case "calendar_events": return t.calendar ? try await calendarEvents(start: a["start"], end: a["end"]) : off("calendar")

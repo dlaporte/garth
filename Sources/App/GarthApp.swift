@@ -16,7 +16,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
     @MainActor static func handle(_ item: UIApplicationShortcutItem) {
         if item.type.hasSuffix("voice") { AppModel.shared.pendingVoice = true }
-        else { AppModel.shared.pendingAsk = nil; NotificationCenter.default.post(name: .qwensaiNewChat, object: nil) }
+        else { AppModel.shared.pendingAsk = nil; NotificationCenter.default.post(name: .garthNewChat, object: nil) }
     }
 }
 
@@ -26,10 +26,10 @@ final class SceneDelegate: NSObject, UIWindowSceneDelegate {
     }
 }
 
-extension Notification.Name { static let qwensaiNewChat = Notification.Name("qwensaiNewChat") }
+extension Notification.Name { static let garthNewChat = Notification.Name("garthNewChat") }
 
 @main
-struct QwensaiApp: App {
+struct GarthApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) var delegate
     @StateObject private var app = AppModel.shared
     @Environment(\.scenePhase) private var phase
@@ -39,7 +39,7 @@ struct QwensaiApp: App {
             RootView()
                 .environmentObject(app)
                 .onOpenURL { url in
-                    // qwensai://ask?q=...
+                    // garth://ask?q=...
                     if let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "q" })?.value, !q.isEmpty { app.pendingAsk = q }
                 }
         }
@@ -51,9 +51,9 @@ struct QwensaiApp: App {
     }
 }
 
-struct AskQwensaiIntent: AppIntent {
-    static var title: LocalizedStringResource = "Ask Qwensai"
-    static var description = IntentDescription("Opens Qwensai and asks a question in a new chat.")
+struct AskGarthIntent: AppIntent {
+    static var title: LocalizedStringResource = "Ask Garth"
+    static var description = IntentDescription("Opens Garth and asks a question in a new chat.")
     static var openAppWhenRun = true
     @Parameter(title: "Question") var question: String
 
@@ -63,9 +63,9 @@ struct AskQwensaiIntent: AppIntent {
     }
 }
 
-struct VoiceQwensaiIntent: AppIntent {
-    static var title: LocalizedStringResource = "Talk to Qwensai"
-    static var description = IntentDescription("Opens Qwensai in hands-free voice mode.")
+struct VoiceGarthIntent: AppIntent {
+    static var title: LocalizedStringResource = "Talk to Garth"
+    static var description = IntentDescription("Opens Garth in hands-free voice mode.")
     static var openAppWhenRun = true
     @MainActor func perform() async throws -> some IntentResult {
         AppModel.shared.pendingVoice = true
@@ -73,9 +73,9 @@ struct VoiceQwensaiIntent: AppIntent {
     }
 }
 
-struct QwensaiShortcuts: AppShortcutsProvider {
+struct GarthShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
-        AppShortcut(intent: AskQwensaiIntent(), phrases: ["Ask \(.applicationName)", "Ask \(.applicationName) a question"], shortTitle: "Ask Qwensai", systemImageName: "leaf.fill")
-        AppShortcut(intent: VoiceQwensaiIntent(), phrases: ["Talk to \(.applicationName)"], shortTitle: "Voice Mode", systemImageName: "waveform")
+        AppShortcut(intent: AskGarthIntent(), phrases: ["Ask \(.applicationName)", "Ask \(.applicationName) a question"], shortTitle: "Ask Garth", systemImageName: "leaf.fill")
+        AppShortcut(intent: VoiceGarthIntent(), phrases: ["Talk to \(.applicationName)"], shortTitle: "Voice Mode", systemImageName: "waveform")
     }
 }

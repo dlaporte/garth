@@ -25,7 +25,7 @@ enum EngineError: Error, CustomStringConvertible {
     }
 }
 
-func engineLog(_ s: String) { print("QWENSAI " + s); fflush(stdout) }
+func engineLog(_ s: String) { print("GARTH " + s); fflush(stdout) }
 
 /// Thin, single-threaded wrapper over PrismML's llama.cpp build. Call from one serial queue.
 ///
@@ -58,7 +58,7 @@ final class LlamaEngine {
     private static let backend: Void = {
         llama_log_set({ level, text, _ in
             // keep the console readable: warnings and errors only
-            if let text, level.rawValue >= 3 || ProcessInfo.processInfo.environment["QWENSAI_VERBOSE"] == "1" { fputs(text, stdout) }
+            if let text, level.rawValue >= 3 || ProcessInfo.processInfo.environment["GARTH_VERBOSE"] == "1" { fputs(text, stdout) }
         }, nil)
         llama_backend_init()
     }()
@@ -311,7 +311,7 @@ final class LlamaEngine {
     // saved once and restored for every later chat that starts with the same text.
 
     var cacheDirectory: URL?
-    static var restoreEnabled = ProcessInfo.processInfo.environment["QWENSAI_RESTORE"] == "1"
+    static var restoreEnabled = ProcessInfo.processInfo.environment["GARTH_RESTORE"] == "1"
     private let minCacheTokens = 150
 
     private func cacheURL(_ seg: Segment) -> URL? {

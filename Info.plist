@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Qwensai</string>
+	<string>Garth</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -25,7 +25,7 @@
 			<string>local.bonsai.x7k2q</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>qwensai</string>
+				<string>garth</string>
 			</array>
 		</dict>
 	</array>
@@ -40,29 +40,29 @@
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
 	<key>NSAlarmKitUsageDescription</key>
-	<string>Qwensai can set alarms and timers when you ask.</string>
+	<string>Garth can set alarms and timers when you ask.</string>
 	<key>NSAppleMusicUsageDescription</key>
-	<string>Qwensai can play music from your library when you ask.</string>
+	<string>Garth can play music from your library when you ask.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>Qwensai can read and add calendar events when you ask.</string>
+	<string>Garth can read and add calendar events when you ask.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Take a photo to ask Qwensai about it.</string>
+	<string>Take a photo to ask Garth about it.</string>
 	<key>NSContactsUsageDescription</key>
-	<string>Qwensai can look up a contact when you ask about a person.</string>
+	<string>Garth can look up a contact when you ask about a person.</string>
 	<key>NSHealthShareUsageDescription</key>
-	<string>Qwensai can read your steps, sleep, heart rate and workouts when you ask. Nothing leaves this iPhone.</string>
+	<string>Garth can read your steps, sleep, heart rate and workouts when you ask. Nothing leaves this iPhone.</string>
 	<key>NSHomeKitUsageDescription</key>
-	<string>Qwensai can check and control your Home devices when you ask.</string>
+	<string>Garth can check and control your Home devices when you ask.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Qwensai can use your city when you ask about things nearby.</string>
+	<string>Garth can use your city when you ask about things nearby.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Dictate messages and talk to Qwensai in voice mode.</string>
+	<string>Dictate messages and talk to Garth in voice mode.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Save generated images to your photo library.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Qwensai can look at photos you choose, or your most recent photos when you ask.</string>
+	<string>Garth can look at photos you choose, or your most recent photos when you ask.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
-	<string>Qwensai can read and create reminders when you ask.</string>
+	<string>Garth can read and create reminders when you ask.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Turn your speech into text for messages. Recognition runs on this iPhone when your language supports it.</string>
 	<key>UIApplicationShortcutItems</key>

@@ -1,4 +1,4 @@
-# Qwensai
+# Garth
 
 On-device chat app for iPhone built around one model: **Ternary Bonsai 2.5 27B** (PrismML, `PTQ1_0` GGUF),
 run through PrismML's llama.cpp XCFramework with Metal. Nothing leaves the phone unless the web tools are switched on.
@@ -27,10 +27,10 @@ Needs Xcode 27 and `xcodegen`. Set your own `DEVELOPMENT_TEAM` and bundle identi
 
 ## Build and install
     xcodegen generate
-    xcodebuild -project Qwensai.xcodeproj -scheme Qwensai -destination 'id=<DEVICE-UDID>' -derivedDataPath build -allowProvisioningUpdates build
-    xcrun devicectl device install app --device <DEVICE-UDID> build/Build/Products/Debug-iphoneos/Qwensai.app
+    xcodebuild -project Garth.xcodeproj -scheme Garth -destination 'id=<DEVICE-UDID>' -derivedDataPath build -allowProvisioningUpdates build
+    xcrun devicectl device install app --device <DEVICE-UDID> build/Build/Products/Debug-iphoneos/Garth.app
 
-Model files live in the app's Documents folder (Files > On My iPhone > Qwensai). Copy them with
+Model files live in the app's Documents folder (Files > On My iPhone > Garth). Copy them with
 `xcrun devicectl device copy to --domain-type appDataContainer --domain-identifier local.bonsai.x7k2q ...`
 or download them in the app (Settings > Model).
 
@@ -41,11 +41,11 @@ or download them in the app (Settings > Model).
     ./Harness/harness model/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf - apptools
 
     # UI smoke tests in the simulator (mock engine)
-    xcodebuild -project Qwensai.xcodeproj -scheme Qwensai -destination 'id=<SIMULATOR-UDID>' -derivedDataPath build-sim test
+    xcodebuild -project Garth.xcodeproj -scheme Garth -destination 'id=<SIMULATOR-UDID>' -derivedDataPath build-sim test
 
-Launch-time test hooks (environment variables): `QWENSAI_ASK`, `QWENSAI_NCTX`, `QWENSAI_TOOLS=1`, `QWENSAI_TESTIMAGE=1`,
-`QWENSAI_VERBOSE=1`, `QWENSAI_RESET=1`, `QWENSAI_SCREEN=settings`, `QWENSAI_MOCK_CTX=<chars>` (mock overflow),
-`QWENSAI_RESTORE=1` (re-enable system-prompt state restore; it stalled on the iPhone on 2026-11-25, cause unknown, so it is off by default).
+Launch-time test hooks (environment variables): `GARTH_ASK`, `GARTH_NCTX`, `GARTH_TOOLS=1`, `GARTH_TESTIMAGE=1`,
+`GARTH_VERBOSE=1`, `GARTH_RESET=1`, `GARTH_SCREEN=settings`, `GARTH_MOCK_CTX=<chars>` (mock overflow),
+`GARTH_RESTORE=1` (re-enable system-prompt state restore; it stalled on the iPhone on 2026-11-25, cause unknown, so it is off by default).
 
 ## Things worth knowing
 - 48 of the model's 64 layers keep recurrent state, so memory cannot be rewound. The engine only appends; regenerate,

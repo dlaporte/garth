@@ -212,7 +212,7 @@ final class ChatSession: ObservableObject, Identifiable {
         guard raw.utf8.count >= appliedLen, let i = messages.lastIndex(where: { $0.id == id }) else { return }
         appliedLen = raw.utf8.count
         let p = PromptRenderer.parse(raw: raw, thinking: think != .off)
-        if ProcessInfo.processInfo.environment["QWENSAI_TRACE"] != nil {
+        if ProcessInfo.processInfo.environment["GARTH_TRACE"] != nil {
             let old = messages[i].content, ob = MarkdownParser.parse(old).count, nb = MarkdownParser.parse(p.content).count
             let ol = old.components(separatedBy: "\n").count, nl = p.content.components(separatedBy: "\n").count
             if p.content.count < old.count || nb < ob || nl < ol || !p.content.hasPrefix(old) {
@@ -236,7 +236,7 @@ final class ChatSession: ObservableObject, Identifiable {
         for m in messages {
             switch m.role {
             case .user: s += "**You:** \(m.content)\n\n"
-            case .assistant: if !m.content.isEmpty { s += "**Qwensai:** \(m.content)\n\n" }
+            case .assistant: if !m.content.isEmpty { s += "**Garth:** \(m.content)\n\n" }
             case .tool: break
             }
         }

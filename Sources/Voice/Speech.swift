@@ -118,7 +118,7 @@ final class Dictation: ObservableObject {
     func authorize() async -> Bool {
         let speech = await withCheckedContinuation { k in SFSpeechRecognizer.requestAuthorization { k.resume(returning: $0 == .authorized) } }
         let mic = await AVAudioApplication.requestRecordPermission()
-        if !speech || !mic { error = "Allow Microphone and Speech Recognition for Qwensai in Settings." }
+        if !speech || !mic { error = "Allow Microphone and Speech Recognition for Garth in Settings." }
         return speech && mic
     }
 

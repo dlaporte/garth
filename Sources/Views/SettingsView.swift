@@ -64,7 +64,7 @@ struct SettingsView: View {
                     Toggle(isOn: $app.settings.tools.music) { Label("Music", systemImage: "music.note") }
                     Toggle(isOn: $app.settings.tools.device) { Label("iPhone status and clipboard", systemImage: "iphone") }
                     Toggle(isOn: $app.settings.tools.web) { Label("Web search, pages and weather", systemImage: "globe") }
-                } header: { Text("Tools Qwensai may use") } footer: {
+                } header: { Text("Tools Garth may use") } footer: {
                     Text("Switch tools on or off for a reply with the Tools button above the message box. Everything runs on this iPhone except the web tools, which send your search terms and page requests to the internet (DuckDuckGo, Open-Meteo and the sites you ask for). iOS asks for permission the first time each app is used. Each tool you switch on adds a little to what the model reads at the start of a chat, so turn off the ones you never use. Image generation uses Apple's Image Playground and needs Apple Intelligence. Changing tools makes the next chat take a little longer to start.")
                 }
 
@@ -106,7 +106,7 @@ struct SettingsView: View {
                     Toggle("Haptics", isOn: $app.settings.haptics)
                     Button("Delete all chats", role: .destructive) { confirmDelete = true }
                 } header: { Text("General") } footer: {
-                    Text("Qwensai \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0") · No account, no analytics. Chats are stored only on this iPhone.")
+                    Text("Garth \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0") · No account, no analytics. Chats are stored only on this iPhone.")
                 }
             }
             .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)

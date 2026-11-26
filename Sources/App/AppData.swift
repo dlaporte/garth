@@ -9,8 +9,8 @@ struct Persona: Codable, Identifiable, Equatable, Hashable {
     var builtIn = false
 
     static let defaults: [Persona] = [
-        Persona(id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!, name: "Qwensai", symbol: "leaf.fill",
-                prompt: "You are Qwensai, a thoughtful assistant that runs entirely on this iPhone. Be accurate, warm and concise. Use Markdown when it helps.", builtIn: true),
+        Persona(id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!, name: "Garth", symbol: "leaf.fill",
+                prompt: "You are Garth, a thoughtful assistant that runs entirely on this iPhone. Be accurate, warm and concise. Use Markdown when it helps.", builtIn: true),
         Persona(id: UUID(uuidString: "00000000-0000-0000-0000-000000000002")!, name: "Coder", symbol: "chevron.left.forwardslash.chevron.right",
                 prompt: "You are an expert software engineer. Give correct, idiomatic code in fenced blocks with the language named, then a brief explanation. Point out edge cases.", builtIn: true),
         Persona(id: UUID(uuidString: "00000000-0000-0000-0000-000000000003")!, name: "Writer", symbol: "pencil.line",
@@ -63,7 +63,11 @@ final class ChatStore {
 
     init() {
         let fm = FileManager.default
-        root = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Qwensai")
+        let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        root = support.appendingPathComponent("Garth")
+        // the app was first called Qwensai: carry its chats and settings over
+        let legacy = support.appendingPathComponent("Qwen" + "sai")
+        if fm.fileExists(atPath: legacy.path), !fm.fileExists(atPath: root.path) { try? fm.moveItem(at: legacy, to: root) }
         chatsDir = root.appendingPathComponent("chats")
         imagesDir = root.appendingPathComponent("images")
         cacheDir = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("prefix-cache")
@@ -134,10 +138,10 @@ final class AppModel: ObservableObject {
         personas = Persona.defaults + (store.load("personas.json", as: [Persona].self) ?? [])
         memories = store.load("memories.json", as: [String].self) ?? []
         chats = store.load("index.json", as: [ConversationMeta].self) ?? []
-        pendingAsk = ProcessInfo.processInfo.environment["QWENSAI_ASK"]   // test hook
-        if let c = ProcessInfo.processInfo.environment["QWENSAI_NCTX"].flatMap({ Int($0) }) { settings.contextSize = c }   // test hook
-        if ProcessInfo.processInfo.environment["QWENSAI_TOOLS"] == "1" { settings.toolsEnabled = true }
-        if ProcessInfo.processInfo.environment["QWENSAI_RESET"] != nil {   // UI tests start clean
+        pendingAsk = ProcessInfo.processInfo.environment["GARTH_ASK"]   // test hook
+        if let c = ProcessInfo.processInfo.environment["GARTH_NCTX"].flatMap({ Int($0) }) { settings.contextSize = c }   // test hook
+        if ProcessInfo.processInfo.environment["GARTH_TOOLS"] == "1" { settings.toolsEnabled = true }
+        if ProcessInfo.processInfo.environment["GARTH_RESET"] != nil {   // UI tests start clean
             for c in chats { store.deleteConversation(c.id) }
             chats = []; settings = AppSettings(); memories = []; personas = Persona.defaults
         }

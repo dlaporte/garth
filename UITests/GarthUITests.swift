@@ -1,18 +1,18 @@
 import XCTest
 
 /// Smoke tests against the mock engine (simulator). They exercise navigation and every main screen.
-final class QwensaiUITests: XCTestCase {
+final class GarthUITests: XCTestCase {
     var app: XCUIApplication!
 
     override func setUp() {
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchEnvironment["QWENSAI_RESET"] = "1"
+        app.launchEnvironment["GARTH_RESET"] = "1"
         app.launch()
     }
 
     private func send(_ text: String) {
-        let field = app.textFields["Message Qwensai"].exists ? app.textFields["Message Qwensai"] : app.textViews.firstMatch
+        let field = app.textFields["Message Garth"].exists ? app.textFields["Message Garth"] : app.textViews.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap(); field.typeText(text)
         app.buttons["Send"].tap()
@@ -97,7 +97,7 @@ final class QwensaiUITests: XCTestCase {
     func testAskURLOpensNewChatNotTheCurrentOne() {
         send("First chat")
         XCTAssertTrue(app.buttons["Regenerate"].waitForExistence(timeout: 30))
-        app.open(URL(string: "qwensai://ask?q=Second%20question")!)
+        app.open(URL(string: "garth://ask?q=Second%20question")!)
         XCTAssertTrue(app.navigationBars["Second question"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["Regenerate"].waitForExistence(timeout: 30))
         XCTAssertFalse(app.staticTexts["First chat"].exists)       // the old chat's message is not on this screen
@@ -106,7 +106,7 @@ final class QwensaiUITests: XCTestCase {
 
     func testContextOverflowTrimsAndStillAnswers() {
         app.terminate()
-        app.launchEnvironment["QWENSAI_MOCK_CTX"] = "900"
+        app.launchEnvironment["GARTH_MOCK_CTX"] = "900"
         app.launch()
         for i in 1...5 {
             send("Message number \(i)")

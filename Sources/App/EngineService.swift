@@ -50,13 +50,13 @@ final class EngineService: ObservableObject {
     @Published private(set) var busy = false
 
     nonisolated let engine = LlamaEngine()
-    nonisolated let queue = DispatchQueue(label: "qwensai.engine", qos: .userInitiated)
+    nonisolated let queue = DispatchQueue(label: "garth.engine", qos: .userInitiated)
 
     static let mock: Bool = {
         #if targetEnvironment(simulator)
-        return ProcessInfo.processInfo.environment["QWENSAI_REAL"] == nil
+        return ProcessInfo.processInfo.environment["GARTH_REAL"] == nil
         #else
-        return ProcessInfo.processInfo.environment["QWENSAI_MOCK"] != nil
+        return ProcessInfo.processInfo.environment["GARTH_MOCK"] != nil
         #endif
     }()
 
@@ -173,7 +173,7 @@ final class EngineService: ObservableObject {
     private func mockGenerate(segments: [Segment], onProgress: @escaping (Double) -> Void, onPiece: @escaping (String) -> Void) async throws -> GenStats {
         mockCancelled = false
         // test hook: pretend the context holds only this many characters of conversation (the system prompt is not counted)
-        if let cap = ProcessInfo.processInfo.environment["QWENSAI_MOCK_CTX"].flatMap({ Int($0) }),
+        if let cap = ProcessInfo.processInfo.environment["GARTH_MOCK_CTX"].flatMap({ Int($0) }),
            segments.filter({ !$0.isSystem }).reduce(0, { $0 + $1.text.count }) > cap { throw EngineError.contextOverflow(needed: cap + 1, size: cap) }
         let prompt = segments.dropLast().last?.text ?? ""
         let thinking = segments.last?.text.hasSuffix("<think>\n") == true

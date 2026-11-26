@@ -4,9 +4,9 @@ import SwiftUI
 struct RootView: View {
     @EnvironmentObject var app: AppModel
     @State private var current: ConversationMeta?
-    @State private var drawerOpen = ProcessInfo.processInfo.environment["QWENSAI_SCREEN"] == "drawer"
+    @State private var drawerOpen = ProcessInfo.processInfo.environment["GARTH_SCREEN"] == "drawer"
     @State private var drag: CGFloat = 0
-    @State private var showSettings = ProcessInfo.processInfo.environment["QWENSAI_SCREEN"] == "settings"
+    @State private var showSettings = ProcessInfo.processInfo.environment["GARTH_SCREEN"] == "settings"
 
     var body: some View {
         GeometryReader { geo in
@@ -43,7 +43,7 @@ struct RootView: View {
         .tint(Theme.accent)
         .sheet(isPresented: $showSettings) { SettingsView() }
         .onAppear { if current == nil { let m = app.newChat(); current = m; app.deleteEmptyChats(except: m.id) } }
-        .onReceive(NotificationCenter.default.publisher(for: .qwensaiNewChat)) { _ in open(app.newChat()) }
+        .onReceive(NotificationCenter.default.publisher(for: .garthNewChat)) { _ in open(app.newChat()) }
         .onChange(of: app.pendingAsk) { _, q in if q != nil { open(app.newChat()) } }
         .onChange(of: app.chats.map(\.id)) { _, ids in
             if let c = current, !ids.contains(c.id) { current = app.newChat(); app.deleteEmptyChats(except: current?.id) }
@@ -112,7 +112,7 @@ private struct Sidebar: View {
             HStack(spacing: 10) {
                 Image(systemName: "leaf.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
                     .frame(width: 30, height: 30).background(Theme.gradient, in: Circle())
-                Text("Qwensai").font(.title2.bold())
+                Text("Garth").font(.title2.bold())
                 Spacer()
             }.padding(.horizontal, 16).padding(.top, 10)
 

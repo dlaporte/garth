@@ -8,7 +8,7 @@ final class Downloader: NSObject, ObservableObject, URLSessionDownloadDelegate {
     var backgroundCompletion: (() -> Void)?
 
     private lazy var session: URLSession = {
-        let c = URLSessionConfiguration.background(withIdentifier: "local.qwensai.downloads")
+        let c = URLSessionConfiguration.background(withIdentifier: "local.garth.downloads")
         c.isDiscretionary = false
         c.sessionSendsLaunchEvents = true
         c.allowsCellularAccess = false
@@ -66,7 +66,7 @@ struct ModelSetupView: View {
                     fileRow(title: "Bonsai 2.5 27B", detail: "Language model · 6.0 GB · required", name: ModelFiles.modelName, url: ModelFiles.model)
                     fileRow(title: "Vision", detail: "Lets the model see photos · 630 MB · optional", name: ModelFiles.visionName, url: ModelFiles.vision)
                 } footer: {
-                    Text("Files download over Wi-Fi from Hugging Face (prism-ml/Ternary-Bonsai-2.5-27B-GGUF) and continue in the background. You can also copy the .gguf files into Files > On My iPhone > Qwensai. They are excluded from iPhone backups.")
+                    Text("Files download over Wi-Fi from Hugging Face (prism-ml/Ternary-Bonsai-2.5-27B-GGUF) and continue in the background. You can also copy the .gguf files into Files > On My iPhone > Garth. They are excluded from iPhone backups.")
                 }
                 Section("About the model") {
                     LabeledContent("Model", value: "Ternary Bonsai 2.5 27B")

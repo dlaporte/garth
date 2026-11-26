@@ -4,7 +4,7 @@ import Foundation
 let args = CommandLine.arguments
 let engine = LlamaEngine()
 let nctx = Int32(ProcessInfo.processInfo.environment["NCTX"] ?? "8192")!
-engine.cacheDirectory = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("qwensai-harness")
+engine.cacheDirectory = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("garth-harness")
 try engine.load(modelPath: args[1], mmprojPath: args[2] == "-" ? nil : args[2], nCtx: nctx, nBatch: Int32(ProcessInfo.processInfo.environment["NBATCH"] ?? "256")!, compactCache: ProcessInfo.processInfo.environment["KVQ4"] != nil)
 print("loaded, ctx \(engine.nCtx)")
 
@@ -63,13 +63,13 @@ case "speed":
     try run(&msgs, maxTokens: 20)
 case "tools":
     var msgs = [Message(role: .user, content: "Remind me to water the bonsai tomorrow at 9am. Today is 2026-11-25.")]
-    try run(&msgs, system: "You are Qwensai, a helpful on-device assistant.", tools: demoTools)
+    try run(&msgs, system: "You are Garth, a helpful on-device assistant.", tools: demoTools)
     if let call = msgs.last?.toolCalls.first {
         msgs.append(Message(role: .tool, content: "{\"status\":\"created\",\"title\":\"\(call.arguments["title"] ?? "")\"}", toolName: call.name))
-        try run(&msgs, system: "You are Qwensai, a helpful on-device assistant.", tools: demoTools)
+        try run(&msgs, system: "You are Garth, a helpful on-device assistant.", tools: demoTools)
     }
     msgs.append(Message(role: .user, content: "Thanks. What is 12 times 12?"))
-    try run(&msgs, system: "You are Qwensai, a helpful on-device assistant.", tools: demoTools)
+    try run(&msgs, system: "You are Garth, a helpful on-device assistant.", tools: demoTools)
 case "vision":
     let data = try Data(contentsOf: URL(fileURLWithPath: args[4]))
     let att = Attachment(kind: .image, name: "photo.jpg")
@@ -85,9 +85,9 @@ case "toolimage":
     var msgs = [Message(role: .user, content: "What's in my most recent photo?"),
                 Message(role: .assistant, toolCalls: [ToolCall(name: "recent_photos", arguments: ["count": "1"])]),
                 Message(role: .tool, content: "\nPhoto 1: taken Wed 2026-11-25 09:14", toolName: "recent_photos", attachments: [att])]
-    try run(&msgs, system: "You are Qwensai.", tools: tools, images: [att.id: data])
+    try run(&msgs, system: "You are Garth.", tools: tools, images: [att.id: data])
 case "apptools":
-    let sys = "You are Qwensai, a thoughtful assistant that runs entirely on this iPhone. Be accurate, warm and concise. Use Markdown when it helps.\n\nToday is Wednesday, November 25, 2026. The user's time zone is America/New_York and locale is en_US."
+    let sys = "You are Garth, a thoughtful assistant that runs entirely on this iPhone. Be accurate, warm and concise. Use Markdown when it helps.\n\nToday is Wednesday, November 25, 2026. The user's time zone is America/New_York and locale is en_US."
     var toggles = ToolToggles(); toggles.web = ProcessInfo.processInfo.environment["WEB"] != nil
     let tools = ToolCatalog.specs(toggles)
     let sysSeg = PromptRenderer.systemSegment(system: sys, tools: tools, think: .off)!

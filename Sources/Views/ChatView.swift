@@ -84,7 +84,7 @@ struct ChatView: View {
         .fullScreenCover(isPresented: $showVoice) { VoiceModeView(session: session) }
         .sheet(isPresented: $showSetup) { ModelSetupView() }
         .sheet(item: $viewer) { ImageViewer(id: $0.id) }
-        .alert("Qwensai", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) { Button("OK") {} } message: { Text(notice ?? "") }
+        .alert("Garth", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) { Button("OK") {} } message: { Text(notice ?? "") }
         .alert("Edit message", isPresented: $showEdit) {
             TextField("Message", text: $editText, axis: .vertical)
             Button("Cancel", role: .cancel) {}
@@ -97,7 +97,7 @@ struct ChatView: View {
     }
 
     private func consumePending() {
-        if let q = app.pendingAsk, ProcessInfo.processInfo.environment["QWENSAI_TESTIMAGE"] != nil {
+        if let q = app.pendingAsk, ProcessInfo.processInfo.environment["GARTH_TESTIMAGE"] != nil {
             // test hook: attach a generated picture (three coloured shapes and the number 42)
             app.pendingAsk = nil
             let img = UIGraphicsImageRenderer(size: CGSize(width: 640, height: 480)).image { c in
@@ -170,7 +170,7 @@ struct ChatView: View {
                         .background(Theme.bubble, in: Circle())
                 }.accessibilityLabel("Add attachment")
                 HStack(alignment: .bottom, spacing: 4) {
-                    TextField(dictation.listening ? "Listening…" : "Message Qwensai", text: $draft, axis: .vertical)
+                    TextField(dictation.listening ? "Listening…" : "Message Garth", text: $draft, axis: .vertical)
                         .lineLimit(1...6).focused($focused).padding(.vertical, 8).padding(.leading, 12)
                     Button {
                         if dictation.listening { dictation.stop() } else { dictation.onSilence = nil; Task { await dictation.start() } }
