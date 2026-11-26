@@ -59,26 +59,27 @@ final class QwensaiUITests: XCTestCase {
     func testChatListAndDelete() {
         send("First chat")
         XCTAssertTrue(app.buttons["Regenerate"].waitForExistence(timeout: 30))
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(app.navigationBars["Qwensai"].waitForExistence(timeout: 5))
-        let cell = app.staticTexts["First chat"]
+        app.buttons["Chats"].tap()
+        let list = app.collectionViews["ChatList"]
+        let cell = list.buttons["First chat"]
         XCTAssertTrue(cell.waitForExistence(timeout: 5))
         cell.swipeLeft()
         app.buttons["Delete"].tap()
-        XCTAssertFalse(app.staticTexts["First chat"].waitForExistence(timeout: 2))
-        app.buttons["New chat"].tap()
+        XCTAssertFalse(list.buttons["First chat"].waitForExistence(timeout: 2))
+        app.buttons["DrawerNewChat"].tap()
+        XCTAssertFalse(app.staticTexts["First chat"].exists)       // deleting the open chat leaves a fresh one
         XCTAssertTrue(app.buttons["Voice mode"].waitForExistence(timeout: 5))
     }
 
     func testSettingsPersonaAndModelSheet() {
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["Chats"].tap()
         app.buttons["Settings"].tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
         app.buttons.matching(NSPredicate(format: "label CONTAINS 'Bonsai 2.5 27B'")).firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Model"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Vision"].exists)
         app.navigationBars["Model"].buttons["Done"].tap()
-        let list = app.collectionViews.firstMatch
+        let list = app.collectionViews.element(boundBy: app.collectionViews.count - 1)
         for _ in 0..<6 where !app.buttons["New persona"].isHittable { list.swipeUp() }
         app.buttons["New persona"].tap()
         let name = app.textFields["Name"]
@@ -127,8 +128,8 @@ final class QwensaiUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Regenerate"].waitForExistence(timeout: 30))
         XCTAssertEqual(app.buttons.matching(identifier: "Regenerate").count, 1)
 
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        let row = app.staticTexts["Original question"].firstMatch
+        app.buttons["Chats"].tap()
+        let row = app.collectionViews["ChatList"].buttons["Original question"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         row.press(forDuration: 1.2)
         app.buttons["Rename"].tap()
@@ -136,7 +137,7 @@ final class QwensaiUITests: XCTestCase {
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         title.tap(); title.typeText(" v2")
         app.alerts["Rename chat"].buttons["Save"].tap()
-        XCTAssertTrue(app.staticTexts["Original question v2"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.collectionViews["ChatList"].buttons["Original question v2"].waitForExistence(timeout: 5))
     }
 
     func testVoiceModeOpensAndCloses() {

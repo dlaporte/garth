@@ -7,6 +7,8 @@ import Vision
 
 struct ChatView: View {
     @ObservedObject var session: ChatSession
+    var onMenu: () -> Void = {}
+    var onNewChat: (UUID?) -> Void = { _ in }
     @EnvironmentObject var app: AppModel
     @ObservedObject var engine = EngineService.shared
     @ObservedObject var dictation = Dictation.shared
@@ -56,7 +58,15 @@ struct ChatView: View {
             composer
         }
         .navigationTitle(session.meta.title).navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { chatMenu } }
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) { Button(action: onMenu) { Image(systemName: "line.3.horizontal") }.accessibilityLabel("Chats") }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                chatMenu
+                Menu {
+                    ForEach(app.personas) { p in Button { onNewChat(p.id) } label: { Label(p.name, systemImage: p.symbol) } }
+                } label: { Image(systemName: "square.and.pencil") } primaryAction: { onNewChat(nil) }.accessibilityLabel("New chat")
+            }
+        }
         .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: 3, matching: .images)
         .onChange(of: photoItems) { _, items in Task { await addPhotos(items) } }
         .fullScreenCover(isPresented: $showCamera) { CameraPicker { addImage($0) }.ignoresSafeArea() }

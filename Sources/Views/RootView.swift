@@ -1,83 +1,194 @@
 import SwiftUI
 
+/// The chat is the home screen. History, search and settings live in a drawer that slides in from the left.
 struct RootView: View {
     @EnvironmentObject var app: AppModel
-    @State private var path: [ConversationMeta] = []
+    @State private var current: ConversationMeta?
+    @State private var drawerOpen = ProcessInfo.processInfo.environment["QWENSAI_SCREEN"] == "drawer"
+    @State private var drag: CGFloat = 0
+    @State private var showSettings = ProcessInfo.processInfo.environment["QWENSAI_SCREEN"] == "settings"
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = min(340, geo.size.width * 0.86)
+            let shown = max(0, min(1, (drawerOpen ? 1 : 0) + drag / width))
+            ZStack(alignment: .leading) {
+                NavigationStack {
+                    if let meta = current {
+                        ChatView(session: app.session(for: meta), onMenu: { setDrawer(true) }, onNewChat: { open(app.newChat(persona: $0)) })
+                            .id(meta.id)
+                    }
+                }
+                .accessibilityHidden(drawerOpen)
+
+                // leading-edge strip: swipe right to open the drawer
+                Color.clear.frame(width: 16).contentShape(Rectangle()).padding(.top, 110).padding(.bottom, 130)
+                    .gesture(dragGesture(width: width)).allowsHitTesting(!drawerOpen)
+
+                Color.black.opacity(0.38 * shown).ignoresSafeArea()
+                    .allowsHitTesting(drawerOpen)
+                    .onTapGesture { setDrawer(false) }
+                    .gesture(dragGesture(width: width))
+                    .accessibilityHidden(true)
+
+                Sidebar(current: current?.id, select: { open($0) }, newChat: { open(app.newChat(persona: $0)) },
+                        settings: { showSettings = true })
+                    .frame(width: width)
+                    .background(Color(.systemBackground).ignoresSafeArea())
+                    .offset(x: -width * (1 - shown))
+                    .accessibilityHidden(!drawerOpen)
+            }
+        }
+        .tint(Theme.accent)
+        .sheet(isPresented: $showSettings) { SettingsView() }
+        .onAppear { if current == nil { let m = app.newChat(); current = m; app.deleteEmptyChats(except: m.id) } }
+        .onReceive(NotificationCenter.default.publisher(for: .qwensaiNewChat)) { _ in open(app.newChat()) }
+        .onChange(of: app.pendingAsk) { _, q in if q != nil { open(app.newChat()) } }
+        .onChange(of: app.chats.map(\.id)) { _, ids in
+            if let c = current, !ids.contains(c.id) { current = app.newChat(); app.deleteEmptyChats(except: current?.id) }
+        }
+    }
+
+    private func open(_ meta: ConversationMeta) {
+        current = meta
+        app.deleteEmptyChats(except: meta.id)
+        setDrawer(false)
+    }
+
+    private func setDrawer(_ open: Bool) {
+        if open { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { drawerOpen = open; drag = 0 }
+    }
+
+    private func dragGesture(width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onChanged { drag = drawerOpen ? min(0, $0.translation.width) : max(0, $0.translation.width) }
+            .onEnded { v in
+                let far = abs(v.translation.width) > width * 0.3 || abs(v.predictedEndTranslation.width) > width * 0.6
+                setDrawer(far ? !drawerOpen : drawerOpen)
+            }
+    }
+}
+
+private struct Sidebar: View {
+    @EnvironmentObject var app: AppModel
+    let current: UUID?
+    let select: (ConversationMeta) -> Void
+    let newChat: (UUID?) -> Void
+    let settings: () -> Void
     @State private var search = ""
     @State private var renaming: ConversationMeta?
     @State private var renameText = ""
-    @State private var showSettings = ProcessInfo.processInfo.environment["QWENSAI_SCREEN"] == "settings"
 
-    var filtered: [ConversationMeta] {
-        let all = app.sortedChats.filter { !$0.preview.isEmpty || $0.id == path.last?.id }
+    private var filtered: [ConversationMeta] {
+        let all = app.sortedChats.filter { !$0.preview.isEmpty }
         guard !search.isEmpty else { return all }
         return all.filter { $0.title.localizedCaseInsensitiveContains(search) || $0.preview.localizedCaseInsensitiveContains(search) }
     }
 
-    var body: some View {
-        NavigationStack(path: $path) {
-            List {
-                let pinned = filtered.filter(\.pinned), rest = filtered.filter { !$0.pinned }
-                if !pinned.isEmpty { Section("Pinned") { ForEach(pinned) { row($0) } } }
-                Section(pinned.isEmpty ? "" : "Recent") { ForEach(rest) { row($0) } }
-            }
-            .overlay {
-                if filtered.isEmpty {
-                    ContentUnavailableView(search.isEmpty ? "No chats yet" : "No matches", systemImage: "leaf",
-                                           description: Text(search.isEmpty ? "Start a conversation with the button below." : "Try a different search."))
-                }
-            }
-            .searchable(text: $search, prompt: "Search chats")
-            .navigationTitle("Qwensai")
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button { showSettings = true } label: { Image(systemName: "gearshape") }.accessibilityLabel("Settings") }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        ForEach(app.personas) { p in Button { open(app.newChat(persona: p.id)) } label: { Label(p.name, systemImage: p.symbol) } }
-                    } label: { Image(systemName: "square.and.pencil") } primaryAction: { open(app.newChat()) }.accessibilityLabel("New chat")
-                }
-            }
-            .navigationDestination(for: ConversationMeta.self) { meta in
-                ChatView(session: app.session(for: meta)).id(meta.id)
-            }
-            .sheet(isPresented: $showSettings) { SettingsView() }
-            .alert("Rename chat", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-                TextField("Title", text: $renameText)
-                Button("Cancel", role: .cancel) {}
-                Button("Save") { if let r = renaming { app.rename(r, to: renameText) } }
-            }
+    /// Pinned first, then by how recently each chat was used.
+    private var groups: [(String, [ConversationMeta])] {
+        let cal = Calendar.current, now = Date()
+        func bucket(_ m: ConversationMeta) -> String {
+            if m.pinned { return "Pinned" }
+            if cal.isDateInToday(m.updated) { return "Today" }
+            if cal.isDateInYesterday(m.updated) { return "Yesterday" }
+            if let d = cal.dateComponents([.day], from: m.updated, to: now).day, d < 7 { return "Previous 7 Days" }
+            if let d = cal.dateComponents([.day], from: m.updated, to: now).day, d < 30 { return "Previous 30 Days" }
+            return "Older"
         }
-        .tint(Theme.accent)
-        .onAppear { if path.isEmpty { app.deleteEmptyChats(); open(app.newChat()) } }
-        .onReceive(NotificationCenter.default.publisher(for: .qwensaiNewChat)) { _ in open(app.newChat()) }
-        .onChange(of: app.pendingAsk) { _, q in if q != nil { open(app.newChat()) } }
-        .onChange(of: app.pendingVoice) { _, v in if v && path.isEmpty { open(app.newChat()) } }
+        var out: [(String, [ConversationMeta])] = []
+        for m in filtered {
+            let b = bucket(m)
+            if out.last?.0 == b { out[out.count - 1].1.append(m) } else { out.append((b, [m])) }
+        }
+        return out
     }
 
-    private func open(_ meta: ConversationMeta) { path = [meta] }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: "leaf.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                    .frame(width: 30, height: 30).background(Theme.gradient, in: Circle())
+                Text("Qwensai").font(.title2.bold())
+                Spacer()
+            }.padding(.horizontal, 16).padding(.top, 10)
+
+            Menu {
+                ForEach(app.personas) { p in Button { newChat(p.id) } label: { Label(p.name, systemImage: p.symbol) } }
+            } label: {
+                Label("New chat", systemImage: "square.and.pencil").font(.headline).foregroundStyle(.white)
+                    .frame(maxWidth: .infinity).padding(.vertical, 13)
+                    .background(Theme.gradient, in: RoundedRectangle(cornerRadius: 14))
+            } primaryAction: { newChat(nil) }
+            .accessibilityLabel("New chat").accessibilityIdentifier("DrawerNewChat")
+            .padding(.horizontal, 16).padding(.top, 14)
+
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Search chats", text: $search).autocorrectionDisabled()
+                if !search.isEmpty { Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }.foregroundStyle(.tertiary) }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 9)
+            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+            .padding(.horizontal, 16).padding(.top, 10)
+
+            List {
+                ForEach(groups, id: \.0) { g in
+                    Section { ForEach(g.1) { row($0) } } header: {
+                        Text(g.0).font(.caption.weight(.semibold)).foregroundStyle(.secondary).textCase(nil)
+                    }
+                }
+            }
+            .listStyle(.plain).scrollContentBackground(.hidden).scrollDismissesKeyboard(.immediately)
+            .accessibilityIdentifier("ChatList")
+            .overlay {
+                if filtered.isEmpty {
+                    VStack(spacing: 6) {
+                        Image(systemName: search.isEmpty ? "leaf" : "magnifyingglass").font(.title2).foregroundStyle(.tertiary)
+                        Text(search.isEmpty ? "Your chats will appear here." : "No matches").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            Divider()
+            Button(action: settings) {
+                HStack(spacing: 12) {
+                    Image(systemName: "gearshape.fill").foregroundStyle(.secondary)
+                    Text("Settings").foregroundStyle(.primary)
+                    Spacer()
+                    Text("Bonsai 2.5 27B").font(.caption).foregroundStyle(.tertiary)
+                }.padding(.horizontal, 18).padding(.vertical, 14).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel("Settings")
+        }
+        .alert("Rename chat", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("Title", text: $renameText)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") { if let r = renaming { app.rename(r, to: renameText) } }
+        }
+    }
 
     private func row(_ meta: ConversationMeta) -> some View {
-        NavigationLink(value: meta) {
-            HStack(spacing: 12) {
-                Image(systemName: app.persona(meta.personaID).symbol).foregroundStyle(.white).font(.system(size: 14, weight: .semibold))
-                    .frame(width: 34, height: 34).background(Theme.gradient, in: Circle())
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack {
-                        Text(meta.title).font(.headline).lineLimit(1)
-                        Spacer()
-                        Text(meta.updated, format: .relative(presentation: .named)).font(.caption2).foregroundStyle(.tertiary)
-                    }
-                    Text(meta.preview.isEmpty ? "Empty chat" : meta.preview).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-                }
-            }.padding(.vertical, 3)
+        Button { select(meta) } label: {
+            HStack(spacing: 8) {
+                Text(meta.title).lineLimit(1).foregroundStyle(.primary)
+                Spacer(minLength: 0)
+                if meta.pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.tertiary) }
+            }.padding(.vertical, 4).contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .listRowSeparator(.hidden)
+        .listRowBackground(RoundedRectangle(cornerRadius: 10).fill(meta.id == current ? Theme.accent.opacity(0.16) : .clear).padding(.horizontal, 8))
         .contextMenu {
             Button { renameText = meta.title; renaming = meta } label: { Label("Rename", systemImage: "pencil") }
+            Button { togglePin(meta) } label: { Label(meta.pinned ? "Unpin" : "Pin", systemImage: "pin") }
             Button(role: .destructive) { app.delete(meta) } label: { Label("Delete", systemImage: "trash") }
         }
         .swipeActions(edge: .trailing) { Button(role: .destructive) { app.delete(meta) } label: { Label("Delete", systemImage: "trash") } }
-        .swipeActions(edge: .leading) {
-            Button { var m = meta; m.pinned.toggle(); app.update(m); app.session(for: m).meta.pinned = m.pinned } label: { Label(meta.pinned ? "Unpin" : "Pin", systemImage: "pin") }.tint(.orange)
-        }
+        .swipeActions(edge: .leading) { Button { togglePin(meta) } label: { Label(meta.pinned ? "Unpin" : "Pin", systemImage: "pin") }.tint(.orange) }
+    }
+
+    private func togglePin(_ meta: ConversationMeta) {
+        var m = meta; m.pinned.toggle(); app.update(m); app.session(for: m).meta.pinned = m.pinned
     }
 }
