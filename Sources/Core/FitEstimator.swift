@@ -57,11 +57,11 @@ enum FitEstimator {
 
     /// Largest of 16384/8192/4096 that is not wontFit and within the trained context; 4096 when nothing qualifies.
     static func bestContext(modelBytes: Int64, mmprojBytes: Int64, trainedContext: Int?, info: GGUFInfo?,
-                            parameterCount: Int64?, budget: DeviceBudget) -> Int {
+                            parameterCount: Int64?, budget: DeviceBudget, compact: Bool? = nil) -> Int {
         let trained = trainedContext ?? info?.contextLength ?? .max
         for c in [16384, 8192] where c <= trained {
             if estimate(modelBytes: modelBytes, mmprojBytes: mmprojBytes, context: c, info: info,
-                        parameterCount: parameterCount, budget: budget).level < .wontFit { return c }
+                        parameterCount: parameterCount, budget: budget, compact: compact).level < .wontFit { return c }
         }
         return 4096
     }

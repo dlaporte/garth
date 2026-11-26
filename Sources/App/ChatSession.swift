@@ -207,6 +207,7 @@ final class ChatSession: ObservableObject, Identifiable {
                 stats.contextSize = stats.contextSize > 0 ? stats.contextSize : 0
                 if let id = appleCurrent, let i = messages.lastIndex(where: { $0.id == id }) {
                     messages[i].stats = stats
+                    engineLog("apple reply: " + messages[i].content.replacingOccurrences(of: "\n", with: "\\n").prefix(300))
                     if speak { speakNewSentences(messages[i].content, final: true) }
                     else if app.settings.autoSpeak { Speaker.shared.speak(messages[i].content, settings: app.settings) }
                 }

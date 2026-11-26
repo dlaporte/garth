@@ -18,10 +18,13 @@ enum Device {
         return b
     }
 
-    static func fit(bytes: Int64, mmproj: Int64, trained: Int?, params: Int64?, info: GGUFInfo? = nil) -> FitEstimate {
+    /// The 4-bit attention cache is only used for Bonsai 2.5, where it is proven; it garbles some other models
+    /// (seen with Qwen3 0.6B), so everything else is sized for a full-precision cache.
+    static func fit(file: String, bytes: Int64, mmproj: Int64, trained: Int?, params: Int64?, info: GGUFInfo? = nil) -> FitEstimate {
         let b = budget
-        let ctx = FitEstimator.bestContext(modelBytes: bytes, mmprojBytes: mmproj, trainedContext: trained, info: info, parameterCount: params, budget: b)
-        return FitEstimator.estimate(modelBytes: bytes, mmprojBytes: mmproj, context: ctx, info: info, parameterCount: params, budget: b)
+        let compact: Bool? = ModelRef.isBonsai25(file) ? nil : false
+        let ctx = FitEstimator.bestContext(modelBytes: bytes, mmprojBytes: mmproj, trainedContext: trained, info: info, parameterCount: params, budget: b, compact: compact)
+        return FitEstimator.estimate(modelBytes: bytes, mmprojBytes: mmproj, context: ctx, info: info, parameterCount: params, budget: b, compact: compact)
     }
 }
 
@@ -99,7 +102,7 @@ struct ModelsView: View {
                                     Text(m.summary).font(.caption).foregroundStyle(.secondary)
                                     if m.kind == .gguf {
                                         HStack(spacing: 8) {
-                                            FitTag(level: Device.fit(bytes: m.bytes, mmproj: m.mmprojBytes, trained: m.trainedContext, params: m.parameterCount).level)
+                                            FitTag(level: Device.fit(file: m.file ?? "", bytes: m.bytes, mmproj: m.mmprojBytes, trained: m.trainedContext, params: m.parameterCount).level)
                                             if let t = m.measuredTPS { Text(String(format: "%.0f tok/s measured", t)).font(.caption2).foregroundStyle(.tertiary) }
                                         }
                                     }
@@ -215,6 +218,7 @@ final class DiscoverModel: ObservableObject {
                 }
                 guard gen == generation else { return }
                 entries = repos.map { Entry(repo: $0) }
+                engineLog("discover: \(repos.count) repositories for '\(q)'")
                 loading = false
                 // file sizes come from one request per repo; fetch a few at a time
                 let known = cache
@@ -231,7 +235,12 @@ final class DiscoverModel: ObservableObject {
                         if gen == generation { resolve(id, r) }
                     }
                 }
+                if gen == generation {
+                    let r = ranked
+                    engineLog("discover: budget \(Device.budget.gpuBytes >> 20) MB, shown \(r.count), hidden \(hidden); top: " + r.prefix(6).map { "\($0.repo.id) \($0.choice?.quant ?? "") \($0.fit?.level.rawValue ?? "?")" }.joined(separator: " | "))
+                }
             } catch {
+                engineLog("discover: failed \(error)")
                 guard gen == generation else { return }
                 self.error = "Could not reach Hugging Face. Check the connection and try again."
                 loading = false
@@ -247,7 +256,8 @@ final class DiscoverModel: ObservableObject {
         entries[i].repo = repo
         let pick = DiscoverModel.best(repo)
         entries[i].choice = pick?.0; entries[i].fit = pick?.1
-        guard let pick else { entries.remove(at: i); return }       // nothing downloadable (split files only, or no GGUF)
+        // nothing downloadable (split files only), or not a chat model (music, speech and image models also ship as GGUF)
+        guard let pick, repo.chatTemplate?.isEmpty == false else { entries.remove(at: i); return }
         // Without the file header the memory estimate is cautious. For a near miss, read the header and judge again.
         let budget = Device.budget
         guard pick.1.level == .wontFit, Double(pick.1.totalBytes) < Double(budget.gpuBytes) * 1.25 else { return }
@@ -262,12 +272,15 @@ final class DiscoverModel: ObservableObject {
     /// The best file of a repo for this phone: the largest that runs well, else the largest that is tight, else the smallest.
     static func best(_ repo: HFRepo, info: GGUFInfo? = nil) -> (HFModelChoice, FitEstimate)? {
         let all = HFClient.choices(repo).map { c in
-            (c, Device.fit(bytes: c.model.size, mmproj: c.mmproj?.size ?? 0, trained: repo.contextLength, params: repo.parameterCount, info: info))
+            (c, Device.fit(file: c.model.name, bytes: c.model.size, mmproj: c.mmproj?.size ?? 0, trained: repo.contextLength, params: repo.parameterCount, info: info))
         }
         // beyond 8 bits per weight is wasted space on a phone
         let sane = all.filter { (HFClient.bitsPerWeight($0.0.quant) ?? 5) <= 8.5 }
         let pool = sane.isEmpty ? all : sane
-        return pool.last { $0.1.level == .runsWell } ?? pool.last { $0.1.level == .tight } ?? pool.first
+        // below about 3.5 bits per weight answers degrade noticeably, so a 4-bit file is preferred when one fits
+        let solid = pool.filter { (HFClient.bitsPerWeight($0.0.quant) ?? 0) >= 3.5 }
+        return solid.last { $0.1.level == .runsWell } ?? solid.last { $0.1.level == .tight }
+            ?? pool.last { $0.1.level == .runsWell } ?? pool.last { $0.1.level == .tight } ?? pool.first
     }
 }
 
@@ -371,7 +384,7 @@ struct RepoView: View {
 
     @ViewBuilder private func choiceRow(_ c: HFModelChoice, repo: HFRepo, recommended: Bool) -> some View {
         let file = (c.model.name as NSString).lastPathComponent
-        let fit = Device.fit(bytes: c.model.size, mmproj: c.mmproj?.size ?? 0, trained: repo.contextLength ?? info?.contextLength, params: repo.parameterCount, info: info)
+        let fit = Device.fit(file: c.model.name, bytes: c.model.size, mmproj: c.mmproj?.size ?? 0, trained: repo.contextLength ?? info?.contextLength, params: repo.parameterCount, info: info)
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {

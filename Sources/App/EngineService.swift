@@ -62,8 +62,11 @@ final class EngineService: ObservableObject {
 
     /// The context actually used for a model: the user's choice, limited by what the model was trained for.
     func context(for m: ModelRef, wanted: Int) -> Int {
-        guard let t = m.trainedContext, t > 0 else { return wanted }
-        return min(wanted, max(2048, t))
+        var c = wanted
+        if let t = m.trainedContext, t > 0 { c = min(c, max(2048, t)) }
+        // other models keep a full-precision cache, so a large one may need a smaller window than the setting asks for
+        if m.format != .bonsai, m.bytes > 0 { c = min(c, Device.fit(file: m.file ?? "", bytes: m.bytes, mmproj: m.mmprojBytes, trained: m.trainedContext, params: m.parameterCount).context) }
+        return c
     }
 
     private var loadTask: Task<Void, Error>?
@@ -100,7 +103,7 @@ final class EngineService: ObservableObject {
                             let t0 = Date()
                             // the simulator's emulated GPU computes garbage, so real-engine tests there run on the CPU (GARTH_GPU=0)
                             let gpu: Int32 = ProcessInfo.processInfo.environment["GARTH_GPU"] == "0" ? 0 : 99
-                            try engine.load(modelPath: model.path, mmprojPath: vision?.path, nCtx: Int32(context), nGpuLayers: gpu, compactCache: context >= 16384)
+                            try engine.load(modelPath: model.path, mmprojPath: vision?.path, nCtx: Int32(context), nGpuLayers: gpu, compactCache: m.format == .bonsai && context >= 16384)
                             engineLog(String(format: "model %@ loaded in %.1fs, ctx %d, footprint %d MB", m.id, Date().timeIntervalSince(t0), context, footprintMB()))
                             var t: ChatTemplate?
                             if m.format == .template {
