@@ -1,7 +1,7 @@
 import Foundation
 
 // Mac test for the download-side core (HFClient, GGUFHeader, FitEstimator); needs the network, not the llama framework.
-//   swiftc -O Sources/Core/HFClient.swift Sources/Core/GGUFHeader.swift Sources/Core/FitEstimator.swift Harness/coretest.swift -o /tmp/coretest
+//   swiftc -O Sources/Core/HFClient.swift Sources/Core/GGUFHeader.swift Sources/Core/FitEstimator.swift Sources/Core/ModelRef.swift Sources/Core/ToolCatalog.swift Sources/Core/ChatCore.swift Harness/coretest.swift -o /tmp/coretest
 // Usage: coretest [extra-local.gguf ...]
 @main enum CoreTest {
     static var failures = 0
@@ -179,6 +179,16 @@ import Foundation
         let bestSmall = FitEstimator.bestContext(modelBytes: 800_000_000, mmprojBytes: 0, trainedContext: 8192, info: nil, parameterCount: nil, budget: budget)
         check("bestContext", best27 == 16384 && best12 == 4096 && bestSmall == 8192, "27B \(best27), 12 GB \(best12), small trained-8k \(bestSmall)")
 
+        // a models.json written before per-model options existed must still load
+        let old = #"{"id":"g.gguf","kind":"gguf","name":"Gemma 3 4B","file":"g.gguf","bytes":2489757856,"mmprojBytes":0,"quant":"Q4_K_M","format":"template","supportsTools":true,"supportsThinking":false,"parameterCount":3880263168}"#
+        let dec = try? JSONDecoder().decode(ModelRef.self, from: Data(old.utf8))
+        check("old model record decodes", dec != nil && dec?.fewerTools == nil && dec?.context == nil)
+        check("small model defaults to the short tool list", dec?.usesFewerTools == true)
+        var bon = ModelRef(id: "b", name: "Bonsai", bytes: 5_993_834_848, format: .bonsai); bon.fewerTools = true
+        check("bonsai keeps the full tool list", !bon.usesFewerTools)
+        check("large model keeps the full list", !ModelRef(id: "x", name: "x", bytes: 9_000_000_000, parameterCount: 27_000_000_000).usesFewerTools)
+        let full = ToolCatalog.specs(ToolToggles()).count, short = ToolCatalog.specs(ToolToggles().reduced).count
+        check("short list is shorter and keeps calculate", short < full && ToolCatalog.specs(ToolToggles().reduced).contains { $0.name == "calculate" }, "\(short) of \(full)")
         print(failures == 0 ? "ALL PASS" : "\(failures) FAILED")
         exit(failures == 0 ? 0 : 1)
     }

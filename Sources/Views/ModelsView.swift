@@ -54,6 +54,7 @@ struct ModelsView: View {
     @State private var link = ""
     @State private var importing = false
     @State private var notice: String?
+    @State private var options: ModelRef?
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -85,6 +86,7 @@ struct ModelsView: View {
                 guard case .success(let url) = r else { return }
                 do { try library.importFile(url) } catch { notice = "\(error)" }
             }
+            .sheet(item: $options) { ModelOptionsView(id: $0.id) }
             .onAppear { dl.resume(); library.scan(); if library.installed.isEmpty && dl.progress.isEmpty { tab = 1 } }
         }
         .tint(Theme.accent)
@@ -109,6 +111,8 @@ struct ModelsView: View {
                                 }
                                 Spacer()
                                 if m.id == library.activeID { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent).accessibilityLabel("In use") }
+                                Button { options = m } label: { Image(systemName: "slider.horizontal.3").padding(.leading, 6).padding(.vertical, 8) }
+                                    .buttonStyle(.borderless).accessibilityLabel("Options for \(m.name)")
                             }.contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -164,6 +168,58 @@ struct ModelsView: View {
                 Section { LabeledContent("Memory in use", value: "\(engine.memoryMB) MB") }
             }
         }
+    }
+}
+
+// MARK: one installed model
+
+struct ModelOptionsView: View {
+    let id: String
+    @ObservedObject var library = ModelLibrary.shared
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let m = library.installed.first(where: { $0.id == id }) {
+                    let bonsai = m.kind == .gguf && m.format == .bonsai
+                    if m.supportsTools && !bonsai {
+                        Section {
+                            Toggle("Shorter tool list", isOn: Binding(get: { m.usesFewerTools }, set: { v in var c = m; c.fewerTools = v; library.update(c) }))
+                        } header: { Text("Tools") } footer: {
+                            Text("Offers only calendar, reminders, location, maths and (if turned on) the web. Small models choose tools more reliably from a short list, and it leaves more room for the conversation.\(m.fewerTools == nil ? (m.isSmall ? " On by default for a model this size." : " Off by default for a model this size.") : "")")
+                        }
+                    }
+                    if m.kind == .gguf && !bonsai {
+                        let most = Device.fit(file: m.file ?? "", bytes: m.bytes, mmproj: m.mmprojBytes, trained: m.trainedContext, params: m.parameterCount).context
+                        Section {
+                            Picker("Context window", selection: Binding(get: { m.context ?? 0 }, set: { v in var c = m; c.context = v == 0 ? nil : v; library.update(c) })) {
+                                Text("Automatic").tag(0)
+                                ForEach([4096, 8192, 16384].filter { $0 <= most || $0 == m.context }, id: \.self) { Text("\($0 / 1024)K tokens").tag($0) }
+                            }
+                        } footer: {
+                            Text("Automatic follows the window chosen in Settings, up to \(most / 1024)K for this model. A smaller window uses less memory; the model reloads on the next message.")
+                        }
+                    }
+                    if bonsai {
+                        Section { Text("Bonsai uses the full tool list and the context window chosen in Settings.").font(.footnote).foregroundStyle(.secondary) }
+                    }
+                    Section("About") {
+                        if let f = m.file { LabeledContent("File", value: f) }
+                        if m.bytes > 0 { LabeledContent("Size", value: ModelRef.sizeText(m.bytes + m.mmprojBytes)) }
+                        if !m.quant.isEmpty { LabeledContent("Packing", value: m.quant) }
+                        if let p = m.parameterCount, p > 0 { LabeledContent("Parameters", value: String(format: "%.1f billion", Double(p) / 1e9)) }
+                        if let t = m.trainedContext { LabeledContent("Trained window", value: "\(t) tokens") }
+                        if let r = m.repo { LabeledContent("Source", value: r) }
+                        if let t = m.measuredTPS { LabeledContent("Measured speed", value: String(format: "%.0f tokens per second", t)) }
+                    }
+                    .font(.footnote)
+                }
+            }
+            .navigationTitle(library.installed.first { $0.id == id }?.name ?? "Model").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+        }
+        .tint(Theme.accent)
     }
 }
 

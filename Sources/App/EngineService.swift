@@ -63,6 +63,7 @@ final class EngineService: ObservableObject {
     /// The context actually used for a model: the user's choice, limited by what the model was trained for.
     func context(for m: ModelRef, wanted: Int) -> Int {
         var c = wanted
+        if m.format != .bonsai, let own = m.context { c = own }
         if let t = m.trainedContext, t > 0 { c = min(c, max(2048, t)) }
         // other models keep a full-precision cache, so a large one may need a smaller window than the setting asks for
         if m.format != .bonsai, m.bytes > 0 { c = min(c, Device.fit(file: m.file ?? "", bytes: m.bytes, mmproj: m.mmprojBytes, trained: m.trainedContext, params: m.parameterCount).context) }

@@ -87,8 +87,9 @@ final class ChatSession: ObservableObject, Identifiable {
         }
     }
 
-    private func activeTools() -> [ToolSpec] {
-        app.settings.toolsEnabled ? ToolRegistry.specs(app.settings.tools) : []
+    private func activeTools(_ model: ModelRef? = nil) -> [ToolSpec] {
+        guard app.settings.toolsEnabled else { return [] }
+        return ToolRegistry.specs(model?.usesFewerTools == true ? app.settings.tools.reduced : app.settings.tools)
     }
 
     private func assistantLoop(speak: Bool) async {
@@ -96,7 +97,7 @@ final class ChatSession: ObservableObject, Identifiable {
         guard let model = app.library.active else { fail("No model is installed yet. Add one from Models."); return }
         let think = model.supportsThinking ? settings.think : .off
         let system = app.systemPrompt(for: persona)
-        let tools = model.supportsTools ? activeTools() : []
+        let tools = model.supportsTools ? activeTools(model) : []
         let sampling = app.library.sampling(settings.sampling, for: model)
         meta.modelName = model.name
         speakStream = speak

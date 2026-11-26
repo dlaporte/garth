@@ -26,6 +26,21 @@ struct ModelRef: Codable, Identifiable, Equatable, Hashable {
     var measuredMB: Int?
     var serverURL: String?
     var serverModel: String?
+    var fewerTools: Bool?               // nil = decided by size
+    var context: Int?                   // window chosen for this model; nil = automatic
+
+    /// Small models pick the wrong tool, or invent arguments, when shown a long list.
+    var isSmall: Bool {
+        switch kind {
+        case .apple: return true
+        case .gguf:
+            if let p = parameterCount, p > 0 { return p < 8_000_000_000 }
+            return bytes > 0 && bytes < 5_000_000_000
+        case .appleCloud, .server: return false
+        }
+    }
+    /// Bonsai always gets the full list: its saved start-up state depends on it.
+    var usesFewerTools: Bool { !(kind == .gguf && format == .bonsai) && (fewerTools ?? isSmall) }
 
     var onDevice: Bool { kind == .gguf || kind == .apple }
     var hasVision: Bool { mmproj != nil || kind == .apple || kind == .appleCloud }

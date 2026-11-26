@@ -21,6 +21,14 @@ struct ToolToggles: Codable, Equatable {
 
     init() {}
 
+    /// The short list offered to small models: calendar, reminders, location, maths and (if on) the web.
+    var reduced: ToolToggles {
+        var t = self
+        t.contacts = false; t.photos = false; t.imageGeneration = false; t.memory = false; t.chatSearch = false
+        t.home = false; t.health = false; t.alarms = false; t.shortcuts = false; t.messages = false; t.music = false; t.device = false
+        return t
+    }
+
     /// Missing keys keep their defaults, so settings saved by an older build still load.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)

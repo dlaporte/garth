@@ -64,6 +64,12 @@ case "tchat", "ttools":
         try runT(t, &msgs, system: "You are Garth, a concise assistant.")          // should read only the new turn
         msgs.append(Message(role: .user, content: "Spell it backwards."))
         try runT(t, &msgs, system: "You are Garth, a concise assistant.", thinking: t.supportsThinking, maxTokens: 500)
+    } else if let set = ProcessInfo.processInfo.environment["TOOLSET"] {       // the app's own list: full | reduced
+        let tools = ToolCatalog.specs(set == "reduced" ? ToolToggles().reduced : ToolToggles())
+        print("toolset \(set): \(tools.count) tools, prompt \(engine.tokenize((try? t.apply(system: "You are Garth.", messages: [Message(role: .user, content: "Hi")], tools: tools, thinking: false))?.prompt ?? "", addSpecial: true).count) tok")
+        var msgs = [Message(role: .user, content: "What is 18% of 2340? Use the calculator.")]
+        try runT(t, &msgs, system: "You are Garth. Today is Thursday, November 26, 2026.", tools: tools)
+        if let c = msgs.last?.toolCalls.first { print("call: \(c.name) \(c.arguments)") } else { print("FAIL: no tool call") }
     } else {
         var msgs = [Message(role: .user, content: "Remind me to water the bonsai at 9am tomorrow.")]
         try runT(t, &msgs, system: "You are Garth. Today is Thursday, November 26, 2026.", tools: demoTools)
