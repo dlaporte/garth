@@ -27,6 +27,8 @@ struct ChatView: View {
     @State private var editText = ""
     @State private var showEdit = false
     @State private var readingFile = false
+    @State private var pinned = true
+    @State private var userScrolling = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -49,10 +51,25 @@ struct ChatView: View {
                     .padding(.horizontal).padding(.top, 12)
                 }
                 .scrollDismissesKeyboard(.interactively)
-                .onChange(of: session.messages.last?.content) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
-                .onChange(of: session.messages.last?.reasoning) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
-                .onChange(of: session.messages.count) { _, _ in withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
-                .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
+                // Follow the newest text as a reply grows, but only once the chat is taller than the screen and only if
+                // the user has not scrolled up. (Scrolling to the bottom on every token made short chats jump up and down.)
+                .defaultScrollAnchor(.bottom, for: .initialOffset)
+                .defaultScrollAnchor(.top, for: .alignment)
+                .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentSize.height - $0.containerSize.height }) { old, new in
+                    if new > 0, new > old + 0.5, pinned { proxy.scrollTo("bottom", anchor: .bottom) }
+                }
+                .onScrollPhaseChange { _, phase, context in
+                    // Only a finger scroll changes whether we follow new text: keep following if it ends near the bottom.
+                    if phase == .interacting || phase == .decelerating { userScrolling = true; return }
+                    guard phase == .idle, userScrolling else { return }
+                    userScrolling = false
+                    let g = context.geometry
+                    pinned = g.contentOffset.y + g.containerSize.height >= g.contentSize.height - 120
+                }
+                .onChange(of: session.messages.count) { old, new in
+                    // a new message was sent: bring it into view even if the user had scrolled up
+                    if new > old, session.messages.last?.role == .user { pinned = true; DispatchQueue.main.async { withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } } }
+                }
             }
             statusBar
             composer

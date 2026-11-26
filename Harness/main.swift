@@ -36,6 +36,19 @@ func run(_ msgs: inout [Message], system: String = "", tools: [ToolSpec] = [], t
 }
 
 switch args[3] {
+case "trace":
+    // streams an HTML reply and reports every step where the shown content would shrink or lose a line
+    let segs = PromptRenderer.render(system: "", tools: [], think: .off, messages: [Message(role: .user, content: "Create an HTML calculator")]) { _ in nil }
+    var raw = "", old = "", pieces: [String] = []
+    var p = SamplingParams(); p.maxTokens = 260
+    _ = try engine.generate(segments: segs, genID: UUID(), params: p, onProgress: { _ in }, onPiece: { piece in
+        raw += piece; pieces.append(piece)
+        let c = PromptRenderer.parse(raw: raw, thinking: false).content
+        let ol = old.components(separatedBy: "\n").count, nl = c.components(separatedBy: "\n").count
+        if !c.hasPrefix(old) || nl < ol { print("SHRINK lines \(ol)->\(nl) piece=\(piece.debugDescription) old=\(String(old.suffix(30)).debugDescription) new=\(String(c.suffix(30)).debugDescription)") }
+        old = c
+    })
+    print("pieces:", pieces.prefix(120).map { $0.debugDescription }.joined(separator: " "))
 case "chat":
     var msgs = [Message(role: .user, content: "My dog is named Biscuit. Reply with just OK.")]
     try run(&msgs)

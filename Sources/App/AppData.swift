@@ -128,7 +128,9 @@ final class AppModel: ObservableObject {
     private var sessions: [UUID: ChatSession] = [:]
 
     init() {
-        settings = store.load("settings.json", as: AppSettings.self) ?? AppSettings()
+        var loaded = store.load("settings.json", as: AppSettings.self) ?? AppSettings()
+        loaded.contextSize = min(loaded.contextSize, 16384)   // larger windows made iOS close the app
+        settings = loaded
         personas = Persona.defaults + (store.load("personas.json", as: [Persona].self) ?? [])
         memories = store.load("memories.json", as: [String].self) ?? []
         chats = store.load("index.json", as: [ConversationMeta].self) ?? []

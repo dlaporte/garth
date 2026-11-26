@@ -212,6 +212,13 @@ final class ChatSession: ObservableObject, Identifiable {
         guard raw.utf8.count >= appliedLen, let i = messages.lastIndex(where: { $0.id == id }) else { return }
         appliedLen = raw.utf8.count
         let p = PromptRenderer.parse(raw: raw, thinking: think != .off)
+        if ProcessInfo.processInfo.environment["QWENSAI_TRACE"] != nil {
+            let old = messages[i].content, ob = MarkdownParser.parse(old).count, nb = MarkdownParser.parse(p.content).count
+            let ol = old.components(separatedBy: "\n").count, nl = p.content.components(separatedBy: "\n").count
+            if p.content.count < old.count || nb < ob || nl < ol || !p.content.hasPrefix(old) {
+                engineLog("TRACE shrink chars \(old.count)->\(p.content.count) blocks \(ob)->\(nb) lines \(ol)->\(nl) tail=\(String(old.suffix(24)).debugDescription) -> \(String(p.content.suffix(24)).debugDescription)")
+            }
+        }
         messages[i].reasoning = p.reasoning
         messages[i].content = p.content
         messages[i].toolCalls = p.toolCalls

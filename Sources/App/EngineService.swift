@@ -182,6 +182,8 @@ final class EngineService: ObservableObject {
             reply += "<tool_call>\n<function=create_reminder>\n<parameter=title>\nWater the bonsai\n</parameter>\n</function>\n</tool_call>"
         } else if prompt.lowercased().contains("html") {
             reply += "Here is a tiny page:\n\n```html\n<!doctype html>\n<html><body style=\"font-family:-apple-system;padding:2rem\">\n<h1>Tip calculator</h1>\n<input id=\"b\" type=\"number\" value=\"40\"> <button onclick=\"o.textContent='Tip: $'+(b.value*0.2).toFixed(2)\">20%</button>\n<p id=\"o\"></p>\n</body></html>\n```\n\nTap **Preview** to try it."
+        } else if prompt.lowercased().contains("long html") {
+            reply += "Here is the page:\n\n```html\n<!doctype html>\n<html>\n<head>\n  <style>\n" + (1...30).map { "    .row\($0) { display: flex; gap: \($0)px; padding: 4px; }" }.joined(separator: "\n") + "\n  </style>\n</head>\n<body>\n" + (1...30).map { "  <div class=\"row\($0)\"><label>Field \($0)</label><input id=\"f\($0)\" type=\"number\" value=\"\($0)\"></div>" }.joined(separator: "\n") + "\n</body>\n</html>\n```\n\nTap **Preview** to try it."
         } else if prompt.lowercased().contains("essay") {
             reply += (1...24).map { "Paragraph \($0). A bonsai is shaped slowly, with **patient** pruning and wiring over many seasons, and a small model is shaped much the same way." }.joined(separator: "\n\n")
         } else {

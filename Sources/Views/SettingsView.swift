@@ -23,12 +23,12 @@ struct SettingsView: View {
                         }
                     }.foregroundStyle(.primary)
                     Picker("Context window", selection: $app.settings.contextSize) {
-                        Text("4K tokens").tag(4096); Text("8K tokens").tag(8192); Text("16K tokens").tag(16384); Text("32K tokens").tag(32768); Text("64K tokens").tag(65536)
+                        Text("4K tokens").tag(4096); Text("8K tokens").tag(8192); Text("16K tokens").tag(16384)
                     }
                     if engine.memoryMB > 0 { LabeledContent("Memory in use", value: "\(engine.memoryMB) MB of 6,144 MB") }
                     if engine.state == .ready && !EngineService.mock { Button("Unload model from memory") { engine.unload() } }
                 } header: { Text("Model") } footer: {
-                    Text("A larger window remembers more of the conversation and fits bigger documents, and uses more memory. 16K and up store the attention cache in a compact 4-bit form to save memory. If iOS closes the app mid-reply, choose a smaller window. Changing the window reloads the model on the next message.")
+                    Text("A larger window remembers more of the conversation and fits bigger documents, and uses more memory. 16K stores the attention cache in a compact 4-bit form to save memory. If iOS closes the app mid-reply, choose a smaller window. Changing the window reloads the model on the next message.")
                 }
 
                 Section {
