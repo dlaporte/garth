@@ -15,7 +15,7 @@ struct RootView: View {
             ZStack(alignment: .leading) {
                 NavigationStack {
                     if let meta = current {
-                        ChatView(session: app.session(for: meta), onMenu: { setDrawer(true) }, onNewChat: { open(app.newChat(persona: $0)) })
+                        ChatView(session: app.session(for: meta), onMenu: { setDrawer(true) })
                             .id(meta.id)
                     }
                 }
@@ -32,6 +32,7 @@ struct RootView: View {
                     .accessibilityHidden(true)
 
                 Sidebar(current: current?.id, select: { open($0) }, newChat: { open(app.newChat(persona: $0)) },
+                        newTemporary: { let m = app.newChat(); app.session(for: m).temporary = true; open(m) },
                         settings: { showSettings = true })
                     .frame(width: width)
                     .background(Color(.systemBackground).ignoresSafeArea())
@@ -75,6 +76,7 @@ private struct Sidebar: View {
     let current: UUID?
     let select: (ConversationMeta) -> Void
     let newChat: (UUID?) -> Void
+    let newTemporary: () -> Void
     let settings: () -> Void
     @State private var search = ""
     @State private var renaming: ConversationMeta?
@@ -115,7 +117,10 @@ private struct Sidebar: View {
             }.padding(.horizontal, 16).padding(.top, 10)
 
             Menu {
-                ForEach(app.personas) { p in Button { newChat(p.id) } label: { Label(p.name, systemImage: p.symbol) } }
+                Section("New chat as") {
+                    ForEach(app.personas) { p in Button { newChat(p.id) } label: { Label(p.name, systemImage: p.symbol) } }
+                }
+                Button { newTemporary() } label: { Label("Temporary Chat (not saved)", systemImage: "eye.slash") }
             } label: {
                 Label("New chat", systemImage: "square.and.pencil").font(.headline).foregroundStyle(.white)
                     .frame(maxWidth: .infinity).padding(.vertical, 13)
@@ -181,6 +186,7 @@ private struct Sidebar: View {
         .listRowBackground(RoundedRectangle(cornerRadius: 10).fill(meta.id == current ? Theme.accent.opacity(0.16) : .clear).padding(.horizontal, 8))
         .contextMenu {
             Button { renameText = meta.title; renaming = meta } label: { Label("Rename", systemImage: "pencil") }
+            ShareLink(item: app.session(for: meta).exportMarkdown()) { Label("Share", systemImage: "square.and.arrow.up") }
             Button { togglePin(meta) } label: { Label(meta.pinned ? "Unpin" : "Pin", systemImage: "pin") }
             Button(role: .destructive) { app.delete(meta) } label: { Label("Delete", systemImage: "trash") }
         }

@@ -8,7 +8,6 @@ import Vision
 struct ChatView: View {
     @ObservedObject var session: ChatSession
     var onMenu: () -> Void = {}
-    var onNewChat: (UUID?) -> Void = { _ in }
     @EnvironmentObject var app: AppModel
     @ObservedObject var engine = EngineService.shared
     @ObservedObject var dictation = Dictation.shared
@@ -77,12 +76,6 @@ struct ChatView: View {
         .navigationTitle(session.meta.title).navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) { Button(action: onMenu) { Image(systemName: "line.3.horizontal") }.accessibilityLabel("Chats") }
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                chatMenu
-                Menu {
-                    ForEach(app.personas) { p in Button { onNewChat(p.id) } label: { Label(p.name, systemImage: p.symbol) } }
-                } label: { Image(systemName: "square.and.pencil") } primaryAction: { onNewChat(nil) }.accessibilityLabel("New chat")
-            }
         }
         .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: 3, matching: .images)
         .onChange(of: photoItems) { _, items in Task { await addPhotos(items) } }
@@ -298,20 +291,6 @@ struct ChatView: View {
     }
 
     // MARK: menu
-
-    private var chatMenu: some View {
-        Menu {
-            Picker("Persona", selection: Binding(get: { session.meta.personaID }, set: { session.meta.personaID = $0; session.save() })) {
-                ForEach(app.personas) { Label($0.name, systemImage: $0.symbol).tag($0.id) }
-            }.pickerStyle(.menu)
-            Button { showVoice = true } label: { Label("Voice Mode", systemImage: "waveform") }
-            Toggle(isOn: $session.temporary) { Label("Temporary Chat", systemImage: "eye.slash") }.disabled(!session.messages.isEmpty)
-            Toggle(isOn: $app.settings.autoSpeak) { Label("Speak Replies", systemImage: "speaker.wave.2") }
-            Divider()
-            ShareLink(item: session.exportMarkdown()) { Label("Share Chat", systemImage: "square.and.arrow.up") }.disabled(session.messages.isEmpty)
-            Button { session.meta.pinned.toggle(); session.save() } label: { Label(session.meta.pinned ? "Unpin" : "Pin", systemImage: "pin") }
-        } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("Chat options")
-    }
 }
 
 struct Chip: View {

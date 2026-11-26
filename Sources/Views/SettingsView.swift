@@ -89,7 +89,7 @@ struct SettingsView: View {
                         }.foregroundStyle(.primary)
                     }
                     Button { editing = Persona(name: "", symbol: "sparkles", prompt: "") } label: { Label("New persona", systemImage: "plus") }
-                } header: { Text("Personas") } footer: { Text("A persona is a standing instruction. Pick one when starting a chat, or from the chat's menu.") }
+                } header: { Text("Personas") } footer: { Text("A persona is a standing instruction. To start a chat with one, touch and hold New chat in the chat list. Tap a persona here to edit it or make it the default.") }
 
                 Section {
                     Toggle("Haptics", isOn: $app.settings.haptics)
