@@ -33,14 +33,26 @@
 	<string>1</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>shortcuts</string>
+	</array>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<key>NSAlarmKitUsageDescription</key>
+	<string>Qwensai can set alarms and timers when you ask.</string>
+	<key>NSAppleMusicUsageDescription</key>
+	<string>Qwensai can play music from your library when you ask.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Qwensai can read and add calendar events when you ask.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Take a photo to ask Qwensai about it.</string>
 	<key>NSContactsUsageDescription</key>
 	<string>Qwensai can look up a contact when you ask about a person.</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>Qwensai can read your steps, sleep, heart rate and workouts when you ask. Nothing leaves this iPhone.</string>
+	<key>NSHomeKitUsageDescription</key>
+	<string>Qwensai can check and control your Home devices when you ask.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Qwensai can use your city when you ask about things nearby.</string>
 	<key>NSMicrophoneUsageDescription</key>

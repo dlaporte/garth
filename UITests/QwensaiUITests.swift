@@ -106,7 +106,7 @@ final class QwensaiUITests: XCTestCase {
 
     func testContextOverflowTrimsAndStillAnswers() {
         app.terminate()
-        app.launchEnvironment["QWENSAI_MOCK_CTX"] = "4500"
+        app.launchEnvironment["QWENSAI_MOCK_CTX"] = "900"
         app.launch()
         for i in 1...5 {
             send("Message number \(i)")

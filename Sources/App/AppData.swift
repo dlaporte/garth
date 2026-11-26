@@ -191,7 +191,7 @@ final class AppModel: ObservableObject {
 
     func prewarm() {
         let p = persona(settings.defaultPersona)
-        let tools = settings.toolsEnabled ? ToolCatalog.specs(settings.tools) : []
+        let tools = settings.toolsEnabled ? ToolRegistry.specs(settings.tools) : []
         EngineService.shared.prewarm(context: settings.contextSize,
                                      system: PromptRenderer.systemSegment(system: systemPrompt(for: p), tools: tools, think: settings.think))
     }

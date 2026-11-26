@@ -92,7 +92,7 @@ case "apptools":
     let tools = ToolCatalog.specs(toggles)
     let sysSeg = PromptRenderer.systemSegment(system: sys, tools: tools, think: .off)!
     print("system prompt: \(engine.countTokens(sysSeg.text)) tokens, \(tools.count) tools")
-    for q in ["What's on my calendar tomorrow?", "Draw a watercolor bonsai at sunrise", "What's in my most recent photo?",
+    for q in ["What's on my calendar tomorrow?", "Draw a watercolor bonsai at sunrise", "What's in my most recent photo?", "What is 18% of 2,340?", "How many days until March 14?", "Turn off the porch lights", "How did I sleep this week?", "Set a 12 minute timer", "Play my Chill playlist", "How much battery do I have?", "What did we decide about the trip last week?", "Convert 5 miles to km", "Text 555-0100 that I am running late", "Run my Morning Routine shortcut",
               "What's Sam Rivera's phone number?", "Remember that I'm allergic to peanuts.", "Where am I right now?",
               "Add lunch with Priya on Friday at 12:30 at Cafe Luna.", "Explain ternary neural networks in one sentence.", "hi"] {
         print("\n>>> \(q)")

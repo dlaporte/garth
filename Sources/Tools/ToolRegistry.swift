@@ -14,7 +14,18 @@ struct ToolResult {
 
 @MainActor
 enum ToolRegistry {
-    static func specs(_ t: ToolToggles) -> [ToolSpec] { ToolCatalog.specs(t) }
+    /// Home and Health need capabilities in the signing profile; without them the tools are not offered at all.
+    #if HOMEHEALTH
+    static let homeAndHealthAvailable = true
+    #else
+    static let homeAndHealthAvailable = false
+    #endif
+
+    static func specs(_ t: ToolToggles) -> [ToolSpec] {
+        var t = t
+        if !homeAndHealthAvailable { t.home = false; t.health = false }
+        return ToolCatalog.specs(t)
+    }
 
     static func label(_ name: String) -> String {
         switch name {
@@ -23,7 +34,20 @@ enum ToolRegistry {
         case "list_reminders": return "Reading reminders…"
         case "create_reminder": return "Creating reminder…"
         case "search_contacts": return "Searching contacts…"
-        case "recent_photos": return "Looking at photos…"
+        case "find_photos", "recent_photos": return "Looking at photos…"
+        case "calculate": return "Calculating…"
+        case "convert_units": return "Converting…"
+        case "date_math": return "Working out dates…"
+        case "search_chats": return "Searching past chats…"
+        case "home_devices": return "Checking your home…"
+        case "home_control": return "Controlling your home…"
+        case "health_data": return "Reading Health data…"
+        case "set_alarm": return "Setting alarm…"
+        case "run_shortcut": return "Running shortcut…"
+        case "draft_message": return "Opening draft…"
+        case "play_music": return "Starting music…"
+        case "device_status": return "Checking this iPhone…"
+        case "read_clipboard": return "Reading clipboard…"
         case "current_location": return "Finding location…"
         case "generate_image": return "Generating image…"
         case "remember": return "Saving to memory…"
@@ -39,7 +63,18 @@ enum ToolRegistry {
         case "calendar_events", "create_event": return "calendar"
         case "list_reminders", "create_reminder": return "checklist"
         case "search_contacts": return "person.crop.circle"
-        case "recent_photos": return "photo.on.rectangle"
+        case "find_photos", "recent_photos": return "photo.on.rectangle"
+        case "calculate", "convert_units": return "function"
+        case "date_math": return "calendar.badge.clock"
+        case "search_chats": return "text.magnifyingglass"
+        case "home_devices", "home_control": return "house.fill"
+        case "health_data": return "heart.fill"
+        case "set_alarm": return "alarm.fill"
+        case "run_shortcut": return "square.2.layers.3d"
+        case "draft_message": return "square.and.pencil"
+        case "play_music": return "music.note"
+        case "device_status": return "iphone"
+        case "read_clipboard": return "doc.on.clipboard"
         case "current_location": return "location.fill"
         case "generate_image": return "paintbrush.pointed.fill"
         case "remember": return "brain"
@@ -61,7 +96,28 @@ enum ToolRegistry {
             case "list_reminders": return t.reminders ? try await listReminders() : off("reminders")
             case "create_reminder": return t.reminders ? try await createReminder(title: a["title"], due: a["due"]) : off("reminders")
             case "search_contacts": return t.contacts ? try await searchContacts(a["name"] ?? "") : off("contacts")
-            case "recent_photos": return t.photos ? await recentPhotos(count: Int(a["count"] ?? "1") ?? 1) : off("photo")
+            case "find_photos", "recent_photos":
+                return t.photos ? await findPhotos(count: Int(a["count"] ?? "1") ?? 1, from: a["from"], to: a["to"], favorites: a["favorites"]?.lowercased() == "true") : off("photo")
+            case "calculate":
+                guard t.math else { return off("calculator") }
+                do { let e = a["expression"] ?? ""; return ToolResult(text: "\(e) = \(Calc.format(try Calc.evaluate(e)))") }
+                catch { return ToolResult(text: "Error: could not evaluate that (\(error)). Use numbers, + - * / ^ ( ), and functions such as sqrt().") }
+            case "convert_units":
+                guard t.math else { return off("calculator") }
+                do { return ToolResult(text: try Calc.convert(value: a["value"] ?? "", from: a["from"] ?? "", to: a["to"] ?? "")) } catch { return ToolResult(text: "Error: \(error).") }
+            case "date_math":
+                guard t.math else { return off("calculator") }
+                do { return ToolResult(text: try Calc.dateMath(start: a["start"], end: a["end"], addDays: a["add_days"])) } catch { return ToolResult(text: "Error: \(error).") }
+            case "search_chats": return t.chatSearch ? ChatSearch.search(a["query"] ?? "", app: app) : off("chat search")
+            case "home_devices": return t.home && homeAndHealthAvailable ? await HomeTools.shared.list() : off("Home")
+            case "home_control": return t.home && homeAndHealthAvailable ? await HomeTools.shared.control(device: a["device"] ?? "", action: a["action"] ?? "", value: a["value"]) : off("Home")
+            case "health_data": return t.health && homeAndHealthAvailable ? await HealthTools.read(metric: a["metric"] ?? "", days: Int(a["days"] ?? "7") ?? 7) : off("Health")
+            case "set_alarm": return t.alarms ? await AlarmTools.set(time: a["time"], minutes: a["minutes"], label: a["label"]) : off("alarm")
+            case "run_shortcut": return t.shortcuts ? await ShortcutTools.run(name: a["name"] ?? "", input: a["input"]) : off("Shortcuts")
+            case "draft_message": return t.messages ? await ComposeTools.shared.draft(to: a["to"] ?? "", body: a["body"] ?? "", subject: a["subject"]) : off("message")
+            case "play_music": return t.music ? await MusicTools.play(query: a["query"], action: a["action"]) : off("music")
+            case "device_status": return t.device ? DeviceTools.status() : off("device")
+            case "read_clipboard": return t.device ? DeviceTools.clipboard() : off("device")
             case "current_location": return t.location ? await LocationFetcher.shared.describe() : off("location")
             case "generate_image": return t.imageGeneration ? await generateImage(prompt: a["prompt"] ?? "", style: a["style"]) : off("image generation")
             case "remember":
@@ -180,13 +236,18 @@ enum ToolRegistry {
 
     // MARK: photos
 
-    static func recentPhotos(count: Int) async -> ToolResult {
+    static func findPhotos(count: Int, from: String?, to: String?, favorites: Bool) async -> ToolResult {
         let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
         guard status == .authorized || status == .limited else { return ToolResult(text: "Error: the user has not allowed photo library access.") }
         guard EngineService.shared.visionAvailable else { return ToolResult(text: "Error: the vision file is not installed, so photos cannot be viewed.") }
         let opts = PHFetchOptions()
         opts.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
         opts.fetchLimit = min(3, max(1, count))
+        var preds: [NSPredicate] = []
+        if let d = Calc.day(from) { preds.append(NSPredicate(format: "creationDate >= %@", d as NSDate)) }
+        if let d = Calc.day(to), let end = Calendar.current.date(byAdding: .day, value: 1, to: d) { preds.append(NSPredicate(format: "creationDate < %@", end as NSDate)) }
+        if favorites { preds.append(NSPredicate(format: "favorite == YES")) }
+        if !preds.isEmpty { opts.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: preds) }
         let assets = PHAsset.fetchAssets(with: .image, options: opts)
         var atts: [Attachment] = []
         var lines: [String] = []
@@ -199,7 +260,7 @@ enum ToolRegistry {
             lines.append("Photo \(i + 1): taken \(asset.creationDate.map { show($0) } ?? "unknown date")"
                          + (asset.location.map { String(format: " at %.3f, %.3f", $0.coordinate.latitude, $0.coordinate.longitude) } ?? ""))
         }
-        if atts.isEmpty { return ToolResult(text: "No photos found.") }
+        if atts.isEmpty { return ToolResult(text: preds.isEmpty ? "No photos found." : "No photos match those dates" + (favorites ? " among the favorites." : ".")) }
         return ToolResult(text: "\n" + lines.joined(separator: "\n"), attachments: atts, imageIDs: atts.map(\.id))
     }
 
@@ -260,9 +321,7 @@ final class ImageSheet: NSObject, ImagePlaygroundViewController.Delegate {
     private var waiting: CheckedContinuation<ToolResult, Never>?
 
     func create(prompt: String) async -> ToolResult {
-        guard waiting == nil, let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }),
-              var top = scene.keyWindow?.rootViewController else { return ToolResult(text: "Error: the app must be on screen to create images.") }
-        while let p = top.presentedViewController { top = p }
+        guard waiting == nil, let top = topViewController() else { return ToolResult(text: "Error: the app must be on screen to create images.") }
         let vc = ImagePlaygroundViewController()
         vc.concepts = [.text(prompt)]
         vc.delegate = self

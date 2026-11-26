@@ -52,9 +52,20 @@ struct SettingsView: View {
                     Toggle(isOn: $app.settings.tools.location) { Label("Location", systemImage: "location.fill") }
                     Toggle(isOn: $app.settings.tools.imageGeneration) { Label("Image generation", systemImage: "paintbrush.pointed.fill") }
                     Toggle(isOn: $app.settings.tools.memory) { Label("Memory", systemImage: "brain") }
+                    Toggle(isOn: $app.settings.tools.math) { Label("Calculator, units and dates", systemImage: "function") }
+                    Toggle(isOn: $app.settings.tools.chatSearch) { Label("Search past chats", systemImage: "text.magnifyingglass") }
+                    if ToolRegistry.homeAndHealthAvailable {
+                        Toggle(isOn: $app.settings.tools.home) { Label("Home devices", systemImage: "house.fill") }
+                        Toggle(isOn: $app.settings.tools.health) { Label("Health and activity", systemImage: "heart.fill") }
+                    }
+                    Toggle(isOn: $app.settings.tools.alarms) { Label("Alarms and timers", systemImage: "alarm.fill") }
+                    Toggle(isOn: $app.settings.tools.shortcuts) { Label("Run Shortcuts", systemImage: "square.2.layers.3d") }
+                    Toggle(isOn: $app.settings.tools.messages) { Label("Message and email drafts", systemImage: "square.and.pencil") }
+                    Toggle(isOn: $app.settings.tools.music) { Label("Music", systemImage: "music.note") }
+                    Toggle(isOn: $app.settings.tools.device) { Label("iPhone status and clipboard", systemImage: "iphone") }
                     Toggle(isOn: $app.settings.tools.web) { Label("Web search, pages and weather", systemImage: "globe") }
                 } header: { Text("Tools Qwensai may use") } footer: {
-                    Text("Switch tools on or off for a reply with the Tools button above the message box. Everything runs on this iPhone except the web tools, which send your search terms and page requests to the internet (DuckDuckGo, Open-Meteo and the sites you ask for). iOS asks for permission the first time each app is used. Image generation uses Apple's Image Playground and needs Apple Intelligence. Changing tools makes the next chat take a little longer to start.")
+                    Text("Switch tools on or off for a reply with the Tools button above the message box. Everything runs on this iPhone except the web tools, which send your search terms and page requests to the internet (DuckDuckGo, Open-Meteo and the sites you ask for). iOS asks for permission the first time each app is used. Each tool you switch on adds a little to what the model reads at the start of a chat, so turn off the ones you never use. Image generation uses Apple's Image Playground and needs Apple Intelligence. Changing tools makes the next chat take a little longer to start.")
                 }
 
                 if app.settings.tools.memory {

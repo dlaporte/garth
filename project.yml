@@ -14,6 +14,10 @@ targets:
       path: Qwensai.entitlements
       properties:
         com.apple.developer.kernel.increased-memory-limit: true
+        # Home and Health tools: uncomment these two lines and add HOMEHEALTH to SWIFT_ACTIVE_COMPILATION_CONDITIONS below,
+        # once Xcode is signed in to the developer account so the provisioning profile can gain the capabilities.
+        # com.apple.developer.homekit: true
+        # com.apple.developer.healthkit: true
     info:
       path: Info.plist
       properties:
@@ -43,6 +47,11 @@ targets:
         NSCalendarsFullAccessUsageDescription: Qwensai can read and add calendar events when you ask.
         NSRemindersFullAccessUsageDescription: Qwensai can read and create reminders when you ask.
         NSContactsUsageDescription: Qwensai can look up a contact when you ask about a person.
+        NSHomeKitUsageDescription: Qwensai can check and control your Home devices when you ask.
+        NSHealthShareUsageDescription: Qwensai can read your steps, sleep, heart rate and workouts when you ask. Nothing leaves this iPhone.
+        NSAlarmKitUsageDescription: Qwensai can set alarms and timers when you ask.
+        NSAppleMusicUsageDescription: Qwensai can play music from your library when you ask.
+        LSApplicationQueriesSchemes: [shortcuts]
         NSLocationWhenInUseUsageDescription: Qwensai can use your city when you ask about things nearby.
     settings:
       base:
@@ -50,6 +59,7 @@ targets:
         DEVELOPMENT_TEAM: YOUR_TEAM_ID
         CODE_SIGN_STYLE: Automatic
         SWIFT_VERSION: "5.0"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited)"
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
