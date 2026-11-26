@@ -119,7 +119,7 @@ import Foundation
             let small = try await GGUFHeader.read(remote: url, maxBytes: 1 << 20)
             check("remote header capped at 1 MB returns the partial info", small.blockCount == 26 && small.chatTemplate == nil)
         }
-        var locals = [("/Users/dlaporte/code/bonsai-ios/model/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf", true)]
+        var locals = [("/Users/dlaporte/code/garth/model/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf", true)]
         locals.append(("/private/tmp/claude-501/-Users-dlaporte/d860b2a5-adf0-4164-a997-d57fb0ea7a8f/scratchpad/ggufprobe/g.gguf", false))
         locals += CommandLine.arguments.dropFirst().map { ($0, true) }
         var bonsai: GGUFInfo?
