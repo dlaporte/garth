@@ -110,8 +110,7 @@ private struct Sidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
-                Image(systemName: "leaf.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
-                    .frame(width: 30, height: 30).background(Theme.gradient, in: Circle())
+                Image("Logo").resizable().frame(width: 32, height: 32).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 Text("Garth").font(.title2.bold())
                 Spacer()
             }.padding(.horizontal, 16).padding(.top, 10)

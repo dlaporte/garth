@@ -333,9 +333,17 @@ struct EmptyChat: View {
     ]
     var body: some View {
         VStack(spacing: 18) {
-            ZStack {
-                Circle().fill(Theme.gradient).frame(width: 84, height: 84)
-                Image(systemName: persona.symbol).font(.system(size: 36, weight: .semibold)).foregroundStyle(.white)
+            Group {
+                if persona.id == Persona.defaults[0].id {
+                    // the default persona wears the app's own icon
+                    Image("Logo").resizable().frame(width: 92, height: 92).clipShape(RoundedRectangle(cornerRadius: 21, style: .continuous))
+                        .shadow(color: .black.opacity(0.18), radius: 8, y: 4)
+                } else {
+                    ZStack {
+                        Circle().fill(Theme.gradient).frame(width: 84, height: 84)
+                        Image(systemName: persona.symbol).font(.system(size: 36, weight: .semibold)).foregroundStyle(.white)
+                    }
+                }
             }.padding(.top, 36)
             VStack(spacing: 4) {
                 Text(persona.name).font(.title2.bold())
