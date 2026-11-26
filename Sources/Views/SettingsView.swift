@@ -2,6 +2,7 @@ import SwiftUI
 import AVFoundation
 
 struct SettingsView: View {
+    @ObservedObject var library = ModelLibrary.shared
     @EnvironmentObject var app: AppModel
     @ObservedObject var engine = EngineService.shared
     @Environment(\.dismiss) private var dismiss
@@ -16,7 +17,7 @@ struct SettingsView: View {
                 Section {
                     Button { showSetup = true } label: {
                         HStack {
-                            Label("Bonsai 2.5 27B", systemImage: "leaf.fill")
+                            Label(library.active?.name ?? "No model", systemImage: "square.stack.3d.up.fill")
                             Spacer()
                             Text(stateText).foregroundStyle(.secondary)
                             Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
@@ -111,7 +112,7 @@ struct SettingsView: View {
             }
             .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
-            .sheet(isPresented: $showSetup) { ModelSetupView() }
+            .sheet(isPresented: $showSetup) { ModelsView() }
             .sheet(item: $editing) { PersonaEditor(persona: $0) }
             .confirmationDialog("Delete every chat on this iPhone?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete all chats", role: .destructive) { for c in app.chats { app.delete(c) } }

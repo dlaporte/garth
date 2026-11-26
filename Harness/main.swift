@@ -35,7 +35,43 @@ func run(_ msgs: inout [Message], system: String = "", tools: [ToolSpec] = [], t
     if parsed.toolCalls.isEmpty && raw.contains("<tool_call>") { print("[raw] \(raw)") }
 }
 
+/// One turn through the model's own chat template (the path every non-Bonsai model takes).
+func runT(_ t: ChatTemplate, _ msgs: inout [Message], system: String = "", tools: [ToolSpec] = [], thinking: Bool = false, maxTokens: Int = 300) throws {
+    let a = try t.apply(system: system, messages: msgs, tools: tools, thinking: thinking)
+    let toks = engine.tokenize(a.prompt, addSpecial: true)
+    var raw = ""
+    var p = SamplingParams(); p.maxTokens = maxTokens; p.temperature = 0
+    let st = try engine.generate(prompt: a.prompt, images: [], addSpecial: true, stops: a.stops, params: p, onProgress: { _ in }, onPiece: { raw += $0 })
+    let parsed = t.parse(raw, partial: false)
+    msgs.append(Message(role: .assistant, content: parsed.content, reasoning: parsed.reasoning, toolCalls: parsed.toolCalls))
+    print(String(format: "--- prompt %d tok (first ids %@, doubled start: %@) | read %d new in %.2fs | gen %d tok %.1f tok/s | stop=%@",
+                 toks.count, toks.prefix(3).map(String.init).joined(separator: ","), toks.count > 1 && toks[0] == toks[1] ? "YES" : "no",
+                 st.newPromptTokens, st.promptSeconds, st.tokens, st.tokensPerSecond, st.stop))
+    if !parsed.reasoning.isEmpty { print("[thinking] \(parsed.reasoning.prefix(160))") }
+    print("[answer] \(parsed.content)")
+    for c in parsed.toolCalls { print("[tool_call] \(c.name) \(c.arguments)") }
+    if parsed.content.isEmpty && parsed.toolCalls.isEmpty { print("[raw] \(raw)") }
+}
+
 switch args[3] {
+case "tchat", "ttools":
+    guard let h = engine.modelHandle, let t = ChatTemplate(model: h) else { fatalError("no chat template") }
+    print("template: tools=\(t.supportsTools) thinking=\(t.supportsThinking) rewind=\(engine.canShift) trained ctx=\(engine.trainedContext) arch=\(engine.meta("general.architecture") ?? "?")")
+    if args[3] == "tchat" {
+        var msgs = [Message(role: .user, content: "My dog is named Biscuit. Reply with just OK.")]
+        try runT(t, &msgs, system: "You are Garth, a concise assistant.")
+        msgs.append(Message(role: .user, content: "What is my dog's name? One word."))
+        try runT(t, &msgs, system: "You are Garth, a concise assistant.")          // should read only the new turn
+        msgs.append(Message(role: .user, content: "Spell it backwards."))
+        try runT(t, &msgs, system: "You are Garth, a concise assistant.", thinking: t.supportsThinking, maxTokens: 500)
+    } else {
+        var msgs = [Message(role: .user, content: "Remind me to water the bonsai at 9am tomorrow.")]
+        try runT(t, &msgs, system: "You are Garth. Today is Thursday, November 26, 2026.", tools: demoTools)
+        if let c = msgs.last?.toolCalls.first {
+            msgs.append(Message(role: .tool, content: "Reminder created: \(c.arguments["title"] ?? "?")", toolName: c.name))
+            try runT(t, &msgs, system: "You are Garth. Today is Thursday, November 26, 2026.", tools: demoTools)
+        } else { print("FAIL: no tool call") }
+    }
 case "warm":
     // a new chat opened after another conversation: the forced pre-read should leave only the user turn to read
     let sys = "You are Garth, a thoughtful assistant that runs entirely on this iPhone."

@@ -1,0 +1,86 @@
+import Foundation
+
+/// One model the app can talk to: a GGUF file on the phone, one of Apple's built-in models, or a server.
+struct ModelRef: Codable, Identifiable, Equatable, Hashable {
+    enum Kind: String, Codable { case gguf, apple, appleCloud, server }
+    /// How prompts are built for a GGUF model: the hand-tuned Bonsai renderer, or the model's own chat template.
+    enum Format: String, Codable { case bonsai, template }
+
+    var id: String                      // gguf: file name; apple: "apple"; appleCloud: "apple-cloud"; server: "server:<uuid>"
+    var kind: Kind = .gguf
+    var name: String
+    var file: String?                   // file names inside Documents
+    var mmproj: String?
+    var repo: String?
+    var sha256: String?
+    var bytes: Int64 = 0
+    var mmprojBytes: Int64 = 0
+    var architecture: String?
+    var quant = ""
+    var trainedContext: Int?
+    var parameterCount: Int64?
+    var format: Format = .template
+    var supportsTools = true            // refined from the chat template once the model has been loaded
+    var supportsThinking = true
+    var measuredTPS: Double?
+    var measuredMB: Int?
+    var serverURL: String?
+    var serverModel: String?
+
+    var onDevice: Bool { kind == .gguf || kind == .apple }
+    var hasVision: Bool { mmproj != nil || kind == .apple || kind == .appleCloud }
+
+    /// Stable tag for per-model caches (a replaced file of the same name gets a new one).
+    var cacheTag: String {
+        var h = Hasher64(); h.add(id); h.add(String(bytes))
+        return String(h.value, radix: 16)
+    }
+
+    /// Plain-language line for lists.
+    var summary: String {
+        switch kind {
+        case .apple: return "Apple's built-in model · no download"
+        case .appleCloud: return "Apple's larger model · runs in Apple's cloud"
+        case .server: return "Your server · leaves this iPhone"
+        case .gguf:
+            var what = hasVision ? "Chat and photos" : "Text chat"
+            if supportsTools { what += ", tools" }
+            return what + " · " + ModelRef.sizeText(bytes + mmprojBytes)
+        }
+    }
+
+    static func sizeText(_ bytes: Int64) -> String {
+        let gb = Double(bytes) / 1_000_000_000
+        return gb >= 1 ? String(format: "%.1f GB", gb) : String(format: "%.0f MB", Double(bytes) / 1_000_000)
+    }
+
+    /// "Ternary-Bonsai-2.5-27B-PTQ1_0.gguf" -> "Ternary Bonsai 2.5 27B"
+    static func displayName(file: String) -> String {
+        var s = (file as NSString).deletingPathExtension
+        if let r = s.range(of: #"[-._](PTQ\d_\d|IQ\d_\w+|Q\d(_\w+)*|[Ff]16|[Ff]32|BF16)$"#, options: .regularExpression) { s.removeSubrange(r) }
+        s = s.replacingOccurrences(of: "-GGUF", with: "", options: .caseInsensitive)
+        return s.replacingOccurrences(of: "-", with: " ").replacingOccurrences(of: "_", with: " ")
+    }
+
+    static func isBonsai25(_ file: String) -> Bool { file.lowercased().contains("bonsai-2.5") }
+}
+
+/// Per-model fixes that do not need an app update. Matched against the lower-cased model id and name.
+struct ModelProfile: Codable {
+    var match: String                   // regular expression
+    var format: ModelRef.Format?
+    var temperature: Float?
+    var topP: Float?
+    var topK: Int32?
+    var repeatPenalty: Float?
+    var stops: [String]?
+    var template: String?               // chat template override
+    var tools: Bool?                    // force tool support on or off
+    var thinking: Bool?
+    var note: String?
+
+    static func find(_ profiles: [ModelProfile], for model: ModelRef) -> ModelProfile? {
+        let hay = (model.id + " " + model.name).lowercased()
+        return profiles.first { hay.range(of: $0.match, options: .regularExpression) != nil }
+    }
+}

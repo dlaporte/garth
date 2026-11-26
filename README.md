@@ -37,8 +37,9 @@ or download them in the app (Settings > Model).
 ## Tests
     # engine + template + tools against the real model on the Mac (chat | speed | tools | apptools | vision <jpg>)
     F=vendor/build-apple/llama.xcframework/macos-arm64_x86_64
-    swiftc -O -F $F -framework llama -Xlinker -rpath -Xlinker $PWD/$F Sources/Core/*.swift Harness/main.swift -o Harness/harness
+    swiftc -O -F $F -framework llama -Xlinker -rpath -Xlinker $PWD/$F -import-objc-header Runtime/garth_chat.h -L vendor/garthchat/macos -lgarthchat -lc++ Sources/Core/*.swift Harness/main.swift -o Harness/harness
     ./Harness/harness model/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf - apptools
+    ./Harness/harness <any-model.gguf> - tchat      # a model's own chat template: tchat | ttools
 
     # UI smoke tests in the simulator (mock engine)
     xcodebuild -project Garth.xcodeproj -scheme Garth -destination 'id=<SIMULATOR-UDID>' -derivedDataPath build-sim test
@@ -54,3 +55,15 @@ Launch-time test hooks (environment variables): `GARTH_ASK`, `GARTH_NCTX`, `GART
   is read once and its state cached on disk (~200 MB per variant, newest three kept).
 - iOS limits: 6,144 MB per app (mmap'd weights are not counted) and an ~8 GB GPU working set (weights are counted).
   Full-precision attention cache fits up to 32K context; 64K uses a 4-bit cache.
+
+## Multiple models
+
+- Any GGUF chat model can be added from Models (Discover, a Hugging Face link, or a file). Its chat template is read
+  from the file and rendered/parsed by llama.cpp's own template engine through `Runtime/garth_chat.{h,cpp}`, so a new
+  model needs no app change. `Runtime/build.sh` compiles that bridge against the pinned llama.cpp source into
+  `vendor/garthchat/` (run it once before building; no cmake needed). A new model *architecture* needs a newer
+  XCFramework: bump the tag in `build.sh` and the download above together.
+- Bonsai 2.5 keeps its hand-tuned renderer and saved system-prompt snapshot (`ModelRef.Format.bonsai`).
+- Apple's on-device model (FoundationModels) appears automatically where available; Apple Private Cloud is opt-in.
+- `ModelProfile` entries (see `ModelLibrary.builtInProfiles`) override sampling, stops, template or capabilities per model.
+- Chats never leave the phone. Discover and downloads contact huggingface.co; Apple Private Cloud sends that chat to Apple.

@@ -38,7 +38,7 @@ final class ChatSession: ObservableObject, Identifiable {
         app.update(meta)
     }
 
-    func stop() { engine.cancel() }
+    func stop() { engine.cancel(); appleWork?.cancel() }
 
     // MARK: sending
 
@@ -93,9 +93,12 @@ final class ChatSession: ObservableObject, Identifiable {
 
     private func assistantLoop(speak: Bool) async {
         let settings = app.settings
-        let think = settings.think
+        guard let model = app.library.active else { fail("No model is installed yet. Add one from Models."); return }
+        let think = model.supportsThinking ? settings.think : .off
         let system = app.systemPrompt(for: persona)
-        let tools = activeTools()
+        let tools = model.supportsTools ? activeTools() : []
+        let sampling = app.library.sampling(settings.sampling, for: model)
+        meta.modelName = model.name
         speakStream = speak
         Speaker.shared.muted = false
         if speak { Speaker.shared.beginStream(settings: settings) }
@@ -103,6 +106,10 @@ final class ChatSession: ObservableObject, Identifiable {
         do {
             phase = "Loading model…"
             try await engine.ensureLoaded(context: settings.contextSize)
+            if model.kind == .apple || model.kind == .appleCloud {
+                try await appleTurn(model, system: system, tools: tools, params: sampling, speak: speak)
+                return
+            }
             for step in 0..<6 {
                 if step > 0 { phase = "Loading model…"; try await engine.ensureLoaded(context: settings.contextSize) }   // a tool may have unloaded it
                 let reply = Message(role: .assistant)
@@ -110,7 +117,8 @@ final class ChatSession: ObservableObject, Identifiable {
                 messages.append(reply)
                 let idx = messages.count - 1
                 streamingID = reply.id
-                let stats = try await generateInto(index: idx, system: system, tools: tools, think: think, params: settings.sampling)
+                let stats = try await generateInto(index: idx, system: system, tools: tools, think: think, params: sampling)
+                if stats.tokensPerSecond > 0, stats.tokens >= 24 { var m = app.library.active ?? model; m.measuredTPS = stats.tokensPerSecond; app.library.update(m) }
                 messages[idx].stats = stats
                 engineLog(String(format: "turn: read %d new of %d tok in %.1fs | wrote %d tok at %.1f tok/s | stop=%@ | footprint %d MB | tools=%@",
                                  stats.newPromptTokens, stats.promptTokens, stats.promptSeconds, stats.tokens, stats.tokensPerSecond, stats.stop, footprintMB(),
@@ -147,6 +155,96 @@ final class ChatSession: ObservableObject, Identifiable {
         } catch { fail("\(error)") }
     }
 
+    // MARK: Apple's models
+    // Apple's framework runs the whole turn itself, including tool calls, so this mirrors the loop above from its callbacks.
+
+    private var appleWork: Task<GenStats, Error>?
+    private var appleCurrent: UUID?
+
+    private func appleTurn(_ model: ModelRef, system: String, tools: [ToolSpec], params: SamplingParams, speak: Bool) async throws {
+        let which: AppleEngine.Which = model.kind == .apple ? .onDevice : .cloud
+        if let why = AppleEngine.unavailableReason(which) { throw EngineError.loadFailed(why) }
+        guard let ui = messages.lastIndex(where: { $0.role == .user }) else { return }
+        let store = app.store
+        let flat: (Message) -> Message = { m in       // documents travel as text; images separately
+            var c = m; var t = m
+            t.attachments = m.attachments.filter { $0.kind == .document }
+            c.content = m.role == .user ? PromptRenderer.userText(t) : m.content
+            return c
+        }
+        while true {
+            // Tool results already gathered this turn (regenerate) are reused rather than run again.
+            let kept = Array(messages[(ui + 1)...])
+            var history = messages[windowStart..<ui].map(flat)
+            var prompt = flat(messages[ui])
+            if !kept.isEmpty { history += [prompt] + kept; prompt = Message(role: .user, content: "Answer my last message using the tool results above.") }
+            let images = messages[ui].attachments.filter { $0.kind == .image }.compactMap { store.imageData($0.id) }
+            let reply = Message(role: .assistant)
+            messages.append(reply)
+            appleCurrent = reply.id; streamingID = reply.id; spokenLen = 0
+            phase = "Thinking…"; progress = nil
+            let epoch = EpochBox()
+            let work = Task { [weak self] in
+                try await AppleEngine.respond(which, system: system, history: history, prompt: prompt, images: images, tools: tools, params: params,
+                    runTool: { call in
+                        epoch.bump()
+                        return await self?.appleTool(call) ?? "Error: the chat was closed."
+                    }, onText: { text in
+                        let e = epoch.value
+                        Task { @MainActor [weak self] in
+                            guard let self, e == epoch.value, let id = self.appleCurrent, let i = self.messages.lastIndex(where: { $0.id == id }) else { return }
+                            self.messages[i].content = text
+                            self.phase = ""
+                            if self.speakStream { self.speakNewSentences(text, final: false) }
+                        }
+                    })
+            }
+            appleWork = work
+            do {
+                var stats = try await work.value
+                appleWork = nil
+                epoch.bump()                                    // late streamed text must not overwrite the final answer
+                stats.contextSize = stats.contextSize > 0 ? stats.contextSize : 0
+                if let id = appleCurrent, let i = messages.lastIndex(where: { $0.id == id }) {
+                    messages[i].stats = stats
+                    if speak { speakNewSentences(messages[i].content, final: true) }
+                    else if app.settings.autoSpeak { Speaker.shared.speak(messages[i].content, settings: app.settings) }
+                }
+                streamingID = nil
+                return
+            } catch EngineError.contextOverflow {
+                appleWork = nil
+                messages.removeSubrange((ui + 1 + kept.count)...)
+                guard windowStart < ui else { throw EngineError.loadFailed("this message is too long for \(model.name). Shorten it or use another model.") }
+                var next = windowStart + max(1, (ui - windowStart + 1) / 2)
+                while next < ui && messages[next].role != .user { next += 1 }
+                windowStart = min(next, ui)
+            } catch {
+                appleWork = nil
+                if let id = appleCurrent, let i = messages.lastIndex(where: { $0.id == id }), messages[i].content.isEmpty, messages[i].toolCalls.isEmpty { messages.remove(at: i) }
+                streamingID = nil
+                throw error
+            }
+        }
+    }
+
+    private func appleTool(_ call: ToolCall) async -> String {
+        if let id = appleCurrent, let i = messages.lastIndex(where: { $0.id == id }) { messages[i].toolCalls.append(call) }
+        phase = ToolRegistry.label(call.name)
+        let result = await ToolRegistry.execute(call, app: app)
+        engineLog("tool \(call.name) -> " + result.text.replacingOccurrences(of: "\n", with: " | ").prefix(200))
+        var tm = Message(role: .tool, content: result.text, toolName: call.name)
+        tm.attachments = result.attachments
+        tm.imageIDs = result.imageIDs
+        messages.append(tm)
+        let next = Message(role: .assistant)
+        messages.append(next)
+        appleCurrent = next.id; streamingID = next.id; spokenLen = 0
+        phase = "Thinking…"
+        save()
+        return result.text
+    }
+
     private func fail(_ msg: String) {
         error = msg
         if let last = messages.last, last.role == .assistant, last.content.isEmpty, last.toolCalls.isEmpty { messages.removeLast() }
@@ -158,26 +256,46 @@ final class ChatSession: ObservableObject, Identifiable {
         let gid = UUID()
         messages[index].genID = gid
         let mid = messages[index].id
+        // A model with its own chat template is rendered and parsed by the runtime; Bonsai keeps its tuned format.
+        let template = EngineService.mock ? nil : engine.template
+        parser = template.map { t in { raw, partial in t.parse(raw, partial: partial) } }
+        let vision = engine.visionAvailable
         while true {
             let window = Array(messages[windowStart..<index])
-            let segments = PromptRenderer.render(system: system, tools: tools, think: think, messages: window) { store.imageData($0.id) }
             phase = "Reading…"; progress = 0
             let acc = RawAccumulator()
             appliedLen = 0
+            let onProgress: @Sendable (Double) -> Void = { p in Task { @MainActor [weak self] in self?.progress = p < 1 ? p : nil } }
+            let onPiece: @Sendable (String) -> Void = { piece in
+                let raw = acc.append(piece)
+                Task { @MainActor [weak self] in self?.apply(raw: raw, to: mid, think: think) }
+            }
             do {
-                let stats = try await engine.generate(segments: segments, genID: gid, params: params, onProgress: { p in
-                    Task { @MainActor [weak self] in self?.progress = p < 1 ? p : nil }
-                }, onPiece: { piece in
-                    let raw = acc.append(piece)
-                    Task { @MainActor [weak self] in self?.apply(raw: raw, to: mid, think: think) }
-                })
-                apply(raw: acc.value, to: mid, think: think)
+                let stats: GenStats
+                if template != nil {
+                    var images: [Data] = []
+                    let msgs = window.map { m -> Message in
+                        var m = m
+                        m.attachments = m.attachments.filter { a in
+                            guard a.kind == .image else { return true }
+                            guard vision, let d = store.imageData(a.id) else { return false }
+                            images.append(d); return true
+                        }
+                        return m
+                    }
+                    stats = try await engine.generate(system: system, messages: msgs, images: images, tools: tools, thinking: think != .off,
+                                                      stops: [], params: params, onProgress: onProgress, onPiece: onPiece)
+                } else {
+                    let segments = PromptRenderer.render(system: system, tools: tools, think: think, messages: window) { store.imageData($0.id) }
+                    stats = try await engine.generate(segments: segments, genID: gid, params: params, onProgress: onProgress, onPiece: onPiece)
+                }
+                apply(raw: acc.value, to: mid, think: think, final: true)
                 return stats
             } catch EngineError.contextOverflow {
                 // Drop the oldest turns (about half), always keeping the latest user turn.
                 let lastUser = messages[..<index].lastIndex { $0.role == .user } ?? windowStart
                 guard windowStart < lastUser else {
-                    throw EngineError.loadFailed("this message is too long for the \(app.settings.contextSize)-token context. Raise the context size in Settings or shorten it.")
+                    throw EngineError.loadFailed("this message is too long for the \(engine.loadedContext)-token context. Raise the context size in Settings or shorten it.")
                 }
                 var next = windowStart + max(1, (lastUser - windowStart + 1) / 2)
                 while next < lastUser && messages[next].role != .user { next += 1 }
@@ -189,6 +307,8 @@ final class ChatSession: ObservableObject, Identifiable {
     /// Length of the newest streamed text shown. Streamed updates hop to the main actor one task per piece and can
     /// arrive out of order; an older, shorter one must not replace newer text (that makes the reply flicker).
     private var appliedLen = 0
+    /// Set for models that use their own chat template: splits raw output into thinking, answer and tool calls.
+    private var parser: ((String, Bool) -> PromptRenderer.Parsed)?
     /// Voice mode: speak the reply sentence by sentence while it is still being written.
     private var speakStream = false
     private var spokenLen = 0
@@ -209,10 +329,10 @@ final class ChatSession: ObservableObject, Identifiable {
         Speaker.shared.enqueue(chunk)
     }
 
-    private func apply(raw: String, to id: UUID, think: ThinkMode) {
+    private func apply(raw: String, to id: UUID, think: ThinkMode, final: Bool = false) {
         guard raw.utf8.count >= appliedLen, let i = messages.lastIndex(where: { $0.id == id }) else { return }
-        appliedLen = raw.utf8.count
-        let p = PromptRenderer.parse(raw: raw, thinking: think != .off)
+        appliedLen = final ? .max : raw.utf8.count       // nothing streamed may replace the finished text
+        let p = parser?(raw, !final) ?? PromptRenderer.parse(raw: raw, thinking: think != .off)
         if ProcessInfo.processInfo.environment["GARTH_TRACE"] != nil {
             let old = messages[i].content, ob = MarkdownParser.parse(old).count, nb = MarkdownParser.parse(p.content).count
             let ol = old.components(separatedBy: "\n").count, nl = p.content.components(separatedBy: "\n").count
@@ -243,6 +363,14 @@ final class ChatSession: ObservableObject, Identifiable {
         }
         return s
     }
+}
+
+/// Counts tool calls within one Apple turn, so text streamed before a call is not written after it.
+final class EpochBox: @unchecked Sendable {
+    private var n = 0
+    private let lock = NSLock()
+    func bump() { lock.lock(); n += 1; lock.unlock() }
+    var value: Int { lock.lock(); defer { lock.unlock() }; return n }
 }
 
 /// Collects streamed text off the main thread.

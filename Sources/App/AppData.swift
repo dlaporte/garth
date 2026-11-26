@@ -44,6 +44,7 @@ struct ConversationMeta: Codable, Identifiable, Equatable, Hashable {
     var personaID: UUID
     var pinned = false
     var preview = ""
+    var modelName: String?          // the model that last answered in this chat
 }
 
 struct Conversation: Codable {
@@ -120,6 +121,7 @@ final class ChatStore {
 final class AppModel: ObservableObject {
     static let shared = AppModel()
     let store = ChatStore.shared
+    let library = ModelLibrary.shared
 
     @Published var settings: AppSettings { didSet { if settings != oldValue { store.save(settings, as: "settings.json") } } }
     @Published var personas: [Persona] { didSet { store.save(personas.filter { !$0.builtIn }, as: "personas.json") } }
@@ -138,6 +140,7 @@ final class AppModel: ObservableObject {
         personas = Persona.defaults + (store.load("personas.json", as: [Persona].self) ?? [])
         memories = store.load("memories.json", as: [String].self) ?? []
         chats = store.load("index.json", as: [ConversationMeta].self) ?? []
+        EngineService.shared.refreshFiles()
         pendingAsk = ProcessInfo.processInfo.environment["GARTH_ASK"]   // test hook
         if let c = ProcessInfo.processInfo.environment["GARTH_NCTX"].flatMap({ Int($0) }) { settings.contextSize = c }   // test hook
         if ProcessInfo.processInfo.environment["GARTH_TOOLS"] == "1" { settings.toolsEnabled = true }

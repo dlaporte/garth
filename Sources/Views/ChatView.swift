@@ -10,6 +10,8 @@ struct ChatView: View {
     var onMenu: () -> Void = {}
     @EnvironmentObject var app: AppModel
     @ObservedObject var engine = EngineService.shared
+    @ObservedObject var library = ModelLibrary.shared
+    @AppStorage("ideasSeen") private var ideasSeen = false
     @ObservedObject var dictation = Dictation.shared
     @ObservedObject var speaker = Speaker.shared
 
@@ -35,7 +37,7 @@ struct ChatView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 18) {
-                        if session.messages.isEmpty { EmptyChat(persona: session.persona) { draft = $0; focused = true } }
+                        if session.messages.isEmpty { EmptyChat(persona: session.persona, ideas: ideasSeen ? [] : ideas) { draft = $0; focused = true } }
                         if session.trimmedCount > 0 {
                             Label("Earlier messages no longer fit in the context window and are not seen by the model.", systemImage: "scissors")
                                 .font(.caption).foregroundStyle(.secondary)
@@ -76,13 +78,14 @@ struct ChatView: View {
         .navigationTitle(session.meta.title).navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) { Button(action: onMenu) { Image(systemName: "line.3.horizontal") }.accessibilityLabel("Chats") }
+            ToolbarItem(placement: .principal) { modelSwitcher }
         }
         .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: 3, matching: .images)
         .onChange(of: photoItems) { _, items in Task { await addPhotos(items) } }
         .fullScreenCover(isPresented: $showCamera) { CameraPicker { addImage($0) }.ignoresSafeArea() }
         .fileImporter(isPresented: $showFiles, allowedContentTypes: [.pdf, .plainText, .text, .sourceCode, .json, .commaSeparatedText, .image], allowsMultipleSelection: false) { addFile($0) }
         .fullScreenCover(isPresented: $showVoice) { VoiceModeView(session: session) }
-        .sheet(isPresented: $showSetup) { ModelSetupView() }
+        .sheet(isPresented: $showSetup) { ModelsView() }
         .sheet(item: $viewer) { ImageViewer(id: $0.id) }
         .alert("Garth", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) { Button("OK") {} } message: { Text(notice ?? "") }
         .alert("Edit message", isPresented: $showEdit) {
@@ -128,7 +131,7 @@ struct ChatView: View {
     @ViewBuilder private var statusBar: some View {
         if engine.state == .missingModel {
             Button { showSetup = true } label: {
-                Label("The model is not on this iPhone yet. Tap to set it up.", systemImage: "arrow.down.circle.fill")
+                Label("No model is on this iPhone yet. Tap to add one.", systemImage: "arrow.down.circle.fill")
                     .font(.footnote).frame(maxWidth: .infinity).padding(10)
                     .background(Color.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 12))
             }.padding(.horizontal).padding(.top, 6)
@@ -173,6 +176,9 @@ struct ChatView: View {
                     Button { requireVision { showCamera = true } } label: { Label("Take Photo", systemImage: "camera") }
                     Button { showFiles = true } label: { Label("PDF or Text File", systemImage: "doc.text") }
                     Button { if let s = UIPasteboard.general.string { draft += s } } label: { Label("Paste", systemImage: "doc.on.clipboard") }
+                    Menu {
+                        ForEach(ideas, id: \.1) { idea in Button { draft = idea.1; focused = true } label: { Label(idea.1, systemImage: idea.0) } }
+                    } label: { Label("Try asking", systemImage: "sparkles") }
                 } label: {
                     Image(systemName: "plus").font(.system(size: 17, weight: .semibold)).frame(width: 36, height: 36)
                         .background(Theme.bubble, in: Circle())
@@ -208,11 +214,13 @@ struct ChatView: View {
                 }
             }
             HStack(spacing: 8) {
-                Menu {
-                    Picker("Thinking", selection: $app.settings.think) { ForEach(ThinkMode.allCases) { Text($0.label).tag($0) } }
-                } label: { Chip(icon: "brain", text: app.settings.think.label, on: app.settings.think != .off) }
-                .accessibilityLabel("Thinking: \(app.settings.think.label)")
-                if !ToolRegistry.specs(app.settings.tools).isEmpty { Button { app.settings.toolsEnabled.toggle() } label: { Chip(icon: "wrench.and.screwdriver", text: "Tools", on: app.settings.toolsEnabled) } }
+                if library.active?.supportsThinking ?? true {
+                    Menu {
+                        Picker("Thinking", selection: $app.settings.think) { ForEach(ThinkMode.allCases) { Text($0.label).tag($0) } }
+                    } label: { Chip(icon: "brain", text: app.settings.think.label, on: app.settings.think != .off) }
+                    .accessibilityLabel("Thinking: \(app.settings.think.label)")
+                }
+                if library.active?.supportsTools ?? true, !ToolRegistry.specs(app.settings.tools).isEmpty { Button { app.settings.toolsEnabled.toggle() } label: { Chip(icon: "wrench.and.screwdriver", text: "Tools", on: app.settings.toolsEnabled) } }
                 if session.temporary { Chip(icon: "eye.slash", text: "Temporary", on: true) }
                 if session.trimmedCount > 0 { Chip(icon: "scissors", text: "Trimmed", on: false).accessibilityLabel("Older messages trimmed from context") }
                 Spacer()
@@ -230,11 +238,47 @@ struct ChatView: View {
         let text = draft, atts = pending
         draft = ""; pending = []; photoItems = []
         if app.settings.haptics { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+        ideasSeen = true
         session.send(text, attachments: atts)
     }
 
     private func requireVision(_ go: () -> Void) {
-        if engine.visionAvailable { go() } else { notice = "Image input needs the vision file (630 MB). Add it from Settings > Model." }
+        if engine.visionAvailable { go() } else { notice = "\(library.active?.name ?? "This model") cannot look at images. Pick a model with photo support, or add its vision file, in Models." }
+    }
+
+    /// The model name at the top of the chat: tap to switch among installed models.
+    private var modelSwitcher: some View {
+        Menu {
+            Picker("Model", selection: Binding(get: { library.activeID ?? "" }, set: { library.setActive($0) })) {
+                ForEach(library.installed) { m in Text(m.name).tag(m.id) }
+            }
+            Divider()
+            Button { showSetup = true } label: { Label("Models…", systemImage: "square.stack.3d.up") }
+        } label: {
+            HStack(spacing: 4) {
+                Text(library.active?.name ?? "No model").font(.headline).lineLimit(1)
+                Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+            }.foregroundStyle(.primary)
+        }
+        .disabled(session.generating)
+        .accessibilityIdentifier("ModelSwitcher")
+    }
+
+    /// Things to try, limited to what the current model and the enabled tools can do.
+    private var ideas: [(String, String)] {
+        let m = library.active
+        let t = app.settings.tools
+        let tools = app.settings.toolsEnabled && (m?.supportsTools ?? true)
+        var out: [(String, String)] = []
+        if tools, t.calendar { out.append(("calendar", "What's on my calendar tomorrow?")) }
+        if tools, t.reminders { out.append(("checklist", "Remind me to water the bonsai at 9am")) }
+        if tools, t.imageGeneration { out.append(("paintbrush.pointed.fill", "Draw a watercolor bonsai at sunrise")) }
+        if tools, t.photos, m?.hasVision ?? false { out.append(("photo.on.rectangle", "What's in my most recent photo?")) }
+        if tools, t.math { out.append(("function", "What is 18% of 2,340?")) }
+        out.append(("chevron.left.forwardslash.chevron.right", "Build a tiny HTML tip calculator"))
+        out.append(("text.book.closed", "Explain ternary neural networks simply"))
+        out.append(("pencil.line", "Rewrite this to sound friendlier: "))
+        return out
     }
 
     // MARK: attachments
@@ -330,20 +374,13 @@ struct AttachmentChip: View {
 
 struct EmptyChat: View {
     let persona: Persona
+    /// Shown only until the first message has ever been sent; afterwards they live under "Try asking" in the + menu.
+    var ideas: [(String, String)] = []
     let pick: (String) -> Void
-    private let ideas: [(String, String, String)] = [
-        ("calendar", "What's on my calendar tomorrow?", "Uses Calendar"),
-        ("checklist", "Remind me to water the bonsai at 9am", "Uses Reminders"),
-        ("paintbrush.pointed.fill", "Draw a watercolor bonsai at sunrise", "Image generation"),
-        ("photo.on.rectangle", "What's in my most recent photo?", "Uses Photos"),
-        ("chevron.left.forwardslash.chevron.right", "Build a tiny HTML tip calculator", "Opens in Canvas"),
-        ("text.book.closed", "Explain ternary neural networks simply", "Just chat"),
-    ]
     var body: some View {
         VStack(spacing: 18) {
             Group {
                 if persona.id == Persona.defaults[0].id {
-                    // the default persona wears the app's own icon
                     GarthMark(size: 132)
                 } else {
                     ZStack {
@@ -351,23 +388,21 @@ struct EmptyChat: View {
                         Image(systemName: persona.symbol).font(.system(size: 36, weight: .semibold)).foregroundStyle(.white)
                     }
                 }
-            }.padding(.top, 36)
-            VStack(spacing: 4) {
-                Text(persona.name).font(.title2.bold())
-                Text("Bonsai 2.5 27B · private, on this iPhone").font(.footnote).foregroundStyle(.secondary)
-            }
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                ForEach(ideas, id: \.1) { idea in
-                    Button { pick(idea.1) } label: {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Image(systemName: idea.0).foregroundStyle(Theme.accent)
-                            Text(idea.1).font(.footnote).foregroundStyle(.primary).multilineTextAlignment(.leading).lineLimit(3)
-                            Text(idea.2).font(.caption2).foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 92, alignment: .topLeading).padding(12)
-                        .background(Theme.bubble, in: RoundedRectangle(cornerRadius: 14))
-                    }.buttonStyle(.plain)
-                }
+            }.padding(.top, ideas.isEmpty ? 110 : 36)
+            Text(persona.name).font(.title2.bold())
+            if !ideas.isEmpty {
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                    ForEach(ideas.prefix(6), id: \.1) { idea in
+                        Button { pick(idea.1) } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Image(systemName: idea.0).foregroundStyle(Theme.accent)
+                                Text(idea.1).font(.footnote).foregroundStyle(.primary).multilineTextAlignment(.leading).lineLimit(3)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 76, alignment: .topLeading).padding(12)
+                            .background(Theme.bubble, in: RoundedRectangle(cornerRadius: 14))
+                        }.buttonStyle(.plain)
+                    }
+                }.padding(.horizontal)
             }
         }.frame(maxWidth: .infinity)
     }

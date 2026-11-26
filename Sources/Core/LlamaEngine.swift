@@ -48,6 +48,11 @@ final class LlamaEngine {
     private var memoryDirty = false
     private var mmprojPath: String?
     private var compact = false
+    /// Mixed into snapshot file names so one model's saved state is never restored into another.
+    var cacheTag = ""
+    // whole-prompt path: one entry per memory cell (image cells carry a negative id), with each entry's position
+    private var evalToks: [llama_token] = []
+    private var evalPos: [Int32] = []
 
     /// Checked between batches and tokens; set from any thread.
     var cancelFlag = false
@@ -97,26 +102,26 @@ final class LlamaEngine {
         if let ctx { llama_free(ctx) }
         if let model { llama_model_free(model) }
         mctx = nil; ctx = nil; model = nil; vocab = nil
-        nPast = 0; nCells = 0; committed = []; pendingGen = nil
+        nPast = 0; nCells = 0; committed = []; pendingGen = nil; evalToks = []; evalPos = []
     }
 
     deinit { unload() }
 
     func resetMemory() {
         if let ctx { llama_memory_clear(llama_get_memory(ctx), true) }
-        nPast = 0; nCells = 0; committed = []; pendingGen = nil; memoryDirty = false
+        nPast = 0; nCells = 0; committed = []; pendingGen = nil; memoryDirty = false; evalToks = []; evalPos = []
     }
 
     // MARK: tokens
 
-    func tokenize(_ text: String, special: Bool = true) -> [llama_token] {
+    func tokenize(_ text: String, special: Bool = true, addSpecial: Bool = false) -> [llama_token] {
         guard let vocab else { return [] }
         let utf8 = Array(text.utf8)
         if utf8.isEmpty { return [] }
         var toks = [llama_token](repeating: 0, count: utf8.count + 8)
         let n = utf8.withUnsafeBufferPointer { p in
             p.baseAddress!.withMemoryRebound(to: CChar.self, capacity: utf8.count) {
-                llama_tokenize(vocab, $0, Int32(utf8.count), &toks, Int32(toks.count), false, special)
+                llama_tokenize(vocab, $0, Int32(utf8.count), &toks, Int32(toks.count), addSpecial, special)
             }
         }
         return n > 0 ? Array(toks.prefix(Int(n))) : []
@@ -174,8 +179,8 @@ final class LlamaEngine {
         var count: Int { switch self { case .tokens(let t): return t.count; case .chunks(_, let c): return c } }
     }
 
-    private func prepare(_ seg: Segment) throws -> Prepared {
-        if seg.images.isEmpty { return .tokens(tokenize(seg.text)) }
+    private func prepare(_ seg: Segment, addSpecial: Bool = false) throws -> Prepared {
+        if seg.images.isEmpty { return .tokens(tokenize(seg.text, addSpecial: addSpecial)) }
         let m = try ensureVision()
         var bitmaps: [OpaquePointer?] = []
         defer { for b in bitmaps { if let b { mtmd_bitmap_free(b) } } }
@@ -188,7 +193,7 @@ final class LlamaEngine {
         }
         guard let chunks = mtmd_input_chunks_init() else { throw EngineError.vision("out of memory") }
         let rc: Int32 = seg.text.withCString { cs in
-            var t = mtmd_input_text(text: cs, text_len: strlen(cs), add_special: false, parse_special: true)
+            var t = mtmd_input_text(text: cs, text_len: strlen(cs), add_special: addSpecial, parse_special: true)
             return bitmaps.withUnsafeBufferPointer { bp in
                 mtmd_tokenize(m, chunks, &t, bp.baseAddress, bp.count)
             }
@@ -222,7 +227,7 @@ final class LlamaEngine {
                 else { start = -1 }
             }
         } else { start = -1 }
-        if start < 0 { resetMemory(); start = 0 }
+        if start < 0 || !evalToks.isEmpty { resetMemory(); start = 0 }
         if start == 0, nPast == 0, segments.count > 1, segments[0].isSystem, restorePrefix(segments[0]) { start = 1 }
         let cachePrefix = start == 0 && nPast == 0 && segments.count > 1 && segments[0].isSystem
 
@@ -270,6 +275,12 @@ final class LlamaEngine {
         stats.promptSeconds = Date().timeIntervalSince(t0)
 
         // 4. Sample.
+        try sample(params: params, stops: ["</tool_call>"], keepStop: true, stats: &stats, onPiece: onPiece)
+        return stats
+    }
+
+    /// Samples until end of turn, a stop string, the token limit or cancellation.
+    private func sample(params: SamplingParams, stops: [String], keepStop: Bool, stats: inout GenStats, onPiece: (String) -> Void) throws {
         let chain = llama_sampler_chain_init(llama_sampler_chain_default_params())!
         defer { llama_sampler_free(chain) }
         if params.repeatPenalty != 1 {
@@ -297,14 +308,129 @@ final class LlamaEngine {
             if let s = String(bytes: pending, encoding: .utf8) {
                 pending.removeAll(); text += s; onPiece(s)
             } else if pending.count > 16 { pending.removeAll() }
+            let at = nPast
             try decode([tok], logitsLast: true)
+            if trackCells { evalToks.append(tok); evalPos.append(at) }
             stats.tokens += 1
-            if text.hasSuffix("</tool_call>") { stats.stop = "tool"; break }
+            if let hit = stops.first(where: { text.hasSuffix($0) }) { stats.stop = keepStop && hit == "</tool_call>" ? "tool" : "stop"; break }
         }
         stats.seconds = Date().timeIntervalSince(t1)
         stats.contextUsed = Int(nCells)
+    }
+
+    // MARK: whole-prompt generation
+    // Models that use their own chat template hand over one rendered prompt. What is already in memory is kept
+    // up to the first token that differs; the rest is removed when the model allows it, or everything is re-read.
+
+    private var trackCells = false
+
+    private enum Item {
+        case text([llama_token])
+        case image(OpaquePointer, cells: Int, id: llama_token)
+    }
+
+    func generate(prompt: String, images: [Data], addSpecial: Bool, stops: [String], params: SamplingParams,
+                  onProgress: @escaping (Double) -> Void, onPiece: (String) -> Void) throws -> GenStats {
+        guard let ctx else { throw EngineError.notLoaded }
+        cancelFlag = false
+        var stats = GenStats()
+        stats.contextSize = Int(nCtx)
+        let t0 = Date()
+        if memoryDirty || !committed.isEmpty || pendingGen != nil { resetMemory() }
+
+        // 1. Tokenise.
+        let prepared = try prepare(Segment(text: prompt, images: images), addSpecial: addSpecial)
+        defer { free([prepared]) }
+        var items: [Item] = []
+        switch prepared {
+        case .tokens(let t): items = [.text(t)]
+        case .chunks(let chunks, _):
+            var imageIndex = 0
+            for i in 0..<mtmd_input_chunks_size(chunks) {
+                guard let c = mtmd_input_chunks_get(chunks, i) else { continue }
+                if mtmd_input_chunk_get_type(c) == MTMD_INPUT_CHUNK_TYPE_TEXT {
+                    var n = 0
+                    if let p = mtmd_input_chunk_get_tokens_text(c, &n) { items.append(.text(Array(UnsafeBufferPointer(start: p, count: n)))) }
+                } else {
+                    var h = Hasher64(); if imageIndex < images.count { h.add(images[imageIndex]) }; imageIndex += 1
+                    items.append(.image(c, cells: mtmd_input_chunk_get_n_tokens(c), id: -llama_token(h.value % 2_000_000_000) - 1))
+                }
+            }
+        }
+        var want: [llama_token] = []
+        for it in items {
+            switch it {
+            case .text(let t): want += t
+            case .image(_, let n, let id): want += [llama_token](repeating: id, count: n)
+            }
+        }
+        guard !want.isEmpty else { throw EngineError.loadFailed("the prompt was empty") }
+
+        // 2. Keep the matching prefix; never split an image, and always leave at least one token to read.
+        var keep = 0
+        while keep < min(want.count, evalToks.count), want[keep] == evalToks[keep] { keep += 1 }
+        if keep == want.count { keep -= 1 }
+        while keep > 0, want[keep] < 0, want[keep - 1] == want[keep] { keep -= 1 }
+        if keep < evalToks.count {
+            if keep > 0, llama_memory_seq_rm(llama_get_memory(ctx), 0, evalPos[keep], -1) {
+                nPast = evalPos[keep]; nCells = Int32(keep)
+                evalToks.removeSubrange(keep...); evalPos.removeSubrange(keep...)
+            } else { resetMemory(); keep = 0 }
+        }
+        let reserve = min(params.maxTokens, 640, Int(nCtx) / 4)
+        if want.count + reserve > Int(nCtx) { throw EngineError.contextOverflow(needed: want.count + reserve, size: Int(nCtx)) }
+
+        // 3. Read what is new.
+        let newCount = want.count - keep
+        var done = 0
+        let tick: (Int) -> Void = { n in done += n; onProgress(min(1, Double(done) / Double(max(1, newCount)))) }
+        var offset = 0
+        for (i, it) in items.enumerated() {
+            let last = i == items.count - 1
+            switch it {
+            case .text(let t):
+                let from = max(0, keep - offset)
+                offset += t.count
+                guard from < t.count else { continue }
+                let fresh = Array(t[from...])
+                let at = nPast
+                do { try decode(fresh, logitsLast: last, progress: tick) } catch { memoryDirty = true; throw error }
+                evalToks += fresh; evalPos += (0..<fresh.count).map { at + Int32($0) }
+            case .image(let c, let n, let id):
+                offset += n
+                guard offset > keep else { continue }
+                if cancelFlag { memoryDirty = true; throw EngineError.cancelled }
+                let at = nPast
+                var newPast = nPast
+                let rc = mtmd_helper_eval_chunk_single(try ensureVision(), ctx, c, nPast, 0, batchCapacity, last, &newPast)
+                if rc != 0 { memoryDirty = true; throw EngineError.decodeFailed(rc) }
+                nPast = newPast; nCells += Int32(n)
+                evalToks += [llama_token](repeating: id, count: n); evalPos += [Int32](repeating: at, count: n)
+                tick(n)
+            }
+        }
+        llama_synchronize(ctx)
+        stats.promptTokens = Int(nCells)
+        stats.newPromptTokens = newCount
+        stats.promptSeconds = Date().timeIntervalSince(t0)
+
+        trackCells = true
+        defer { trackCells = false }
+        try sample(params: params, stops: stops, keepStop: false, stats: &stats, onPiece: onPiece)
         return stats
     }
+
+    /// Facts read from the loaded model.
+    var trainedContext: Int { model.map { Int(llama_model_n_ctx_train($0)) } ?? 0 }
+    var canShift: Bool { ctx.map { llama_memory_can_shift(llama_get_memory($0)) } ?? false }
+    func meta(_ key: String) -> String? {
+        guard let model else { return nil }
+        var buf = [CChar](repeating: 0, count: 1 << 16)
+        let n = llama_model_meta_val_str(model, key, &buf, buf.count)
+        return n >= 0 ? String(cString: buf) : nil
+    }
+    /// The raw model handle, for the chat-template bridge.
+    var modelHandle: OpaquePointer? { model }
 
     // MARK: system-prompt cache
     // Reading a long system prompt (tools, persona) costs tens of seconds, so its memory state is
@@ -315,7 +441,7 @@ final class LlamaEngine {
     private let minCacheTokens = 150
 
     private func cacheURL(_ seg: Segment) -> URL? {
-        cacheDirectory?.appendingPathComponent("prefix-\(seg.key)-\(nCtx)-\(compact ? "q4" : "f16").state")
+        cacheDirectory?.appendingPathComponent("prefix-\(cacheTag)\(seg.key)-\(nCtx)-\(compact ? "q4" : "f16").state")
     }
 
     private func savePrefix(_ seg: Segment) {

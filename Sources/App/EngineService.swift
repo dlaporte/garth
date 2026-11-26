@@ -13,24 +13,6 @@ func footprintMB() -> Int {
 }
 
 enum ModelFiles {
-    static let modelName = "Ternary-Bonsai-2.5-27B-PTQ1_0.gguf"
-    static let visionName = "Ternary-Bonsai-2.5-27B-mmproj-Q8_0.gguf"
-    static let base = "https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF/resolve/main/"
-    static let modelBytes: Int64 = 5_993_834_848
-    static let visionBytes: Int64 = 629_000_000
-
-    private static func find(_ test: (String) -> Bool) -> URL? {
-        let files = (try? FileManager.default.contentsOfDirectory(at: ChatStore.documents, includingPropertiesForKeys: nil)) ?? []
-        return files.first { $0.pathExtension.lowercased() == "gguf" && test($0.lastPathComponent.lowercased()) }
-    }
-    static var model: URL? { find { !$0.contains("mmproj") } }
-    static var vision: URL? { find { $0.contains("mmproj") } }
-
-    static func size(_ url: URL?) -> Int64 {
-        guard let url else { return 0 }
-        return Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
-    }
-
     static func excludeFromBackup(_ url: URL?) {
         guard var url else { return }
         var rv = URLResourceValues(); rv.isExcludedFromBackup = true
@@ -46,6 +28,9 @@ final class EngineService: ObservableObject {
     enum State: Equatable { case missingModel, idle, loading, ready, failed(String) }
     @Published private(set) var state: State = .idle
     @Published private(set) var loadedContext = 0
+    @Published private(set) var loadedModelID: String?
+    /// The loaded model's own chat template (nil for the built-in Bonsai format).
+    private(set) var template: ChatTemplate?
     @Published private(set) var memoryMB = 0
     @Published private(set) var busy = false
 
@@ -60,14 +45,25 @@ final class EngineService: ObservableObject {
         #endif
     }()
 
-    var visionAvailable: Bool { EngineService.mock || ModelFiles.vision != nil }
-
-    init() { refreshFiles() }
+    private var library: ModelLibrary { ModelLibrary.shared }
+    var visionAvailable: Bool { library.active?.hasVision ?? false }
 
     func refreshFiles() {
         if EngineService.mock { if state == .idle { state = .ready; loadedContext = 8192 }; return }
-        if ModelFiles.model == nil { state = .missingModel }
+        if library.active == nil { state = .missingModel }
         else if state == .missingModel { state = .idle }
+    }
+
+    /// The user picked another model: free the old one now; the new one loads on the next message.
+    func modelChanged() {
+        if loadedModelID != nil, loadedModelID != library.activeID { unload() }
+        refreshFiles()
+    }
+
+    /// The context actually used for a model: the user's choice, limited by what the model was trained for.
+    func context(for m: ModelRef, wanted: Int) -> Int {
+        guard let t = m.trainedContext, t > 0 else { return wanted }
+        return min(wanted, max(2048, t))
     }
 
     private var loadTask: Task<Void, Error>?
@@ -75,33 +71,61 @@ final class EngineService: ObservableObject {
     /// Loads (or reloads at a different context size). Safe to call before every request;
     /// concurrent callers share one load. The load task clears itself before it completes,
     /// so anyone waiting on it resumes with `loadTask == nil`.
-    func ensureLoaded(context: Int) async throws {
+    func ensureLoaded(context wanted: Int) async throws {
         if EngineService.mock { return }
         if let t = loadTask { _ = try? await t.value }
-        if state == .ready && loadedContext == context { return }
+        guard let m = library.active else { state = .missingModel; throw EngineError.loadFailed("no model is installed yet") }
+        guard m.kind == .gguf else {            // Apple and server models need no local load; give the memory back
+            if loadedModelID != nil { unload() }
+            return
+        }
+        let context = self.context(for: m, wanted: wanted)
+        if state == .ready && loadedContext == context && loadedModelID == m.id { return }
         if let t = loadTask { return try await t.value }
-        guard let model = ModelFiles.model else { state = .missingModel; throw EngineError.loadFailed("the model file is not on this iPhone yet") }
+        guard let model = library.url(for: m), FileManager.default.fileExists(atPath: model.path) else {
+            library.scan(); throw EngineError.loadFailed("the model file is no longer on this iPhone")
+        }
         state = .loading
-        let vision = ModelFiles.vision
-        ModelFiles.excludeFromBackup(model); ModelFiles.excludeFromBackup(vision)
+        let vision = library.mmprojURL(for: m)
         let cache = ChatStore.shared.cacheDir
+        let override = library.profile(for: m)?.template
         let task = Task { @MainActor [engine, queue] in
             defer { self.loadTask = nil }
             do {
-                try await withCheckedThrowingContinuation { (k: CheckedContinuation<Void, Error>) in
+                let made: ChatTemplate? = try await withCheckedThrowingContinuation { (k: CheckedContinuation<ChatTemplate?, Error>) in
                     queue.async {
                         do {
                             engine.cacheDirectory = cache
+                            engine.cacheTag = m.cacheTag + "-"
                             let t0 = Date()
                             try engine.load(modelPath: model.path, mmprojPath: vision?.path, nCtx: Int32(context), compactCache: context >= 16384)
-                            engineLog(String(format: "model loaded in %.1fs, ctx %d, footprint %d MB", Date().timeIntervalSince(t0), context, footprintMB()))
-                            k.resume()
+                            engineLog(String(format: "model %@ loaded in %.1fs, ctx %d, footprint %d MB", m.id, Date().timeIntervalSince(t0), context, footprintMB()))
+                            var t: ChatTemplate?
+                            if m.format == .template {
+                                guard let h = engine.modelHandle, let made = ChatTemplate(model: h, override: override) else {
+                                    engine.unload(); throw EngineError.loadFailed("this model has no usable chat template")
+                                }
+                                t = made
+                            }
+                            k.resume(returning: t)
                         } catch { k.resume(throwing: error) }
                     }
                 }
+                self.template = made
                 self.loadedContext = context
+                self.loadedModelID = m.id
                 self.state = .ready
                 self.memoryMB = footprintMB()
+                var rec = m
+                rec.measuredMB = self.memoryMB
+                rec.trainedContext = engine.trainedContext > 0 ? engine.trainedContext : m.trainedContext
+                rec.architecture = engine.meta("general.architecture") ?? m.architecture
+                if let made {
+                    let p = self.library.profile(for: m)
+                    rec.supportsTools = p?.tools ?? made.supportsTools
+                    rec.supportsThinking = p?.thinking ?? made.supportsThinking
+                }
+                self.library.update(rec)
             } catch {
                 self.state = .failed("\(error)")
                 throw error
@@ -109,6 +133,31 @@ final class EngineService: ObservableObject {
         }
         loadTask = task
         try await task.value
+    }
+
+    /// One turn for a model that uses its own chat template.
+    func generate(system: String, messages: [Message], images: [Data], tools: [ToolSpec], thinking: Bool, stops: [String], params: SamplingParams,
+                  onProgress: @escaping @Sendable (Double) -> Void,
+                  onPiece: @escaping @Sendable (String) -> Void) async throws -> GenStats {
+        guard let template else { throw EngineError.notLoaded }
+        busy = true
+        UIApplication.shared.isIdleTimerDisabled = true
+        defer { busy = false; UIApplication.shared.isIdleTimerDisabled = false; memoryMB = footprintMB() }
+        return try await withCheckedThrowingContinuation { k in
+            queue.async { [engine] in
+                do {
+                    let a = try template.apply(system: system, messages: messages, tools: tools, thinking: thinking)
+                    let s = try engine.generate(prompt: a.prompt, images: images, addSpecial: true, stops: a.stops + stops, params: params, onProgress: onProgress, onPiece: onPiece)
+                    k.resume(returning: s)
+                } catch {
+                    if case EngineError.decodeFailed = error {
+                        engine.unload()
+                        Task { @MainActor in self.didUnload() }
+                    }
+                    k.resume(throwing: error)
+                }
+            }
+        }
     }
 
     func generate(segments: [Segment], genID: UUID, params: SamplingParams,
@@ -127,7 +176,7 @@ final class EngineService: ObservableObject {
                     // A failed GPU pass leaves the backend unusable; drop the model so the next message reloads it.
                     if case EngineError.decodeFailed = error {
                         engine.unload()
-                        Task { @MainActor in self.state = ModelFiles.model == nil ? .missingModel : .idle; self.loadedContext = 0 }
+                        Task { @MainActor in self.didUnload() }
                     }
                     k.resume(throwing: error)
                 }
@@ -137,9 +186,9 @@ final class EngineService: ObservableObject {
 
     /// Loads the model and pre-reads the system prompt in the background.
     func prewarm(context: Int, system: Segment?, force: Bool = false) {
-        guard !EngineService.mock, !suspended, ModelFiles.model != nil else { return }
+        guard !EngineService.mock, !suspended, let m = library.active, m.kind == .gguf else { return }
         Task {
-            guard (try? await ensureLoaded(context: context)) != nil, let system, !busy else { return }
+            guard (try? await ensureLoaded(context: context)) != nil, m.format == .bonsai, let system, !busy else { return }
             queue.async { [engine] in try? engine.warm(system, force: force) }
         }
     }
@@ -152,8 +201,12 @@ final class EngineService: ObservableObject {
         guard !EngineService.mock else { return }
         suspended = true
         await withCheckedContinuation { (k: CheckedContinuation<Void, Never>) in queue.async { [engine] in engine.unload(); k.resume() } }
-        state = ModelFiles.model == nil ? .missingModel : .idle
-        loadedContext = 0
+        didUnload()
+    }
+
+    private func didUnload() {
+        state = library.active == nil ? .missingModel : .idle
+        loadedContext = 0; loadedModelID = nil; template = nil
     }
 
     func resume() { suspended = false }
@@ -163,8 +216,7 @@ final class EngineService: ObservableObject {
     func unload() {
         guard !EngineService.mock else { return }
         queue.async { [engine] in engine.unload() }
-        state = ModelFiles.model == nil ? .missingModel : .idle
-        loadedContext = 0
+        didUnload()
     }
 
     // MARK: mock (simulator / screenshots)

@@ -71,14 +71,30 @@ final class GarthUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Voice mode"].waitForExistence(timeout: 5))
     }
 
+    func testModelsPageAndSwitcher() {
+        XCTAssertTrue(app.buttons["ModelSwitcher"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["ModelSwitcher"].label.contains("Bonsai 2.5 27B"))
+        app.buttons["ModelSwitcher"].tap()
+        app.buttons["Models…"].tap()
+        XCTAssertTrue(app.navigationBars["Models"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Bonsai 2.5 27B"].exists)
+        app.staticTexts["Gemma 3 1B"].tap()                       // use the second model
+        app.navigationBars["Models"].buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["ModelSwitcher"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["ModelSwitcher"].label.contains("Gemma 3 1B"))
+        XCTAssertFalse(app.buttons["Tools"].exists)                // this model has no tool or thinking support
+        send("Explain ternary weights")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'nutshell'")).firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["Voice mode"].waitForExistence(timeout: 30))   // reply finished; the switcher is locked while writing
+        app.buttons["ModelSwitcher"].tap()                         // and back from the title menu
+        app.buttons["Bonsai 2.5 27B"].tap()
+        XCTAssertTrue(app.buttons["ModelSwitcher"].label.contains("Bonsai 2.5 27B"))
+    }
+
     func testSettingsPersonaAndModelSheet() {
         app.buttons["Chats"].tap()
         app.buttons["Settings"].tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
-        app.buttons.matching(NSPredicate(format: "label CONTAINS 'Bonsai 2.5 27B'")).firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["Model"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Vision"].exists)
-        app.navigationBars["Model"].buttons["Done"].tap()
         let list = app.collectionViews.element(boundBy: app.collectionViews.count - 1)
         for _ in 0..<6 where !app.buttons["New persona"].isHittable { list.swipeUp() }
         app.buttons["New persona"].tap()

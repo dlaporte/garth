@@ -8,3 +8,4 @@ Harness/harness
 Harness/test.jpg
 *.xcodeproj
 .DS_Store
+build-dev/
