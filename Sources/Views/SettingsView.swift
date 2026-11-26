@@ -28,7 +28,7 @@ struct SettingsView: View {
                     if engine.memoryMB > 0 { LabeledContent("Memory in use", value: "\(engine.memoryMB) MB of 6,144 MB") }
                     if engine.state == .ready && !EngineService.mock { Button("Unload model from memory") { engine.unload() } }
                 } header: { Text("Model") } footer: {
-                    Text("A larger window remembers more of the conversation and fits bigger documents, and uses more memory. 32K and 64K store the attention cache in a compact 4-bit form so it fits the iPhone's GPU memory. Changing the window reloads the model on the next message.")
+                    Text("A larger window remembers more of the conversation and fits bigger documents, and uses more memory. 16K and up store the attention cache in a compact 4-bit form to save memory. If iOS closes the app mid-reply, choose a smaller window. Changing the window reloads the model on the next message.")
                 }
 
                 Section {

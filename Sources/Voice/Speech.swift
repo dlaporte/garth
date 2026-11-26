@@ -94,9 +94,8 @@ final class Dictation: ObservableObject {
 
     /// Installed from a nonisolated context so the audio thread never touches main-actor state directly.
     private nonisolated static func installTap(on input: AVAudioInputNode, request: SFSpeechAudioBufferRecognitionRequest, level: @escaping @Sendable (Float) -> Void) {
-        let format = input.outputFormat(forBus: 0)
         input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buf, _ in
+        input.installTap(onBus: 0, bufferSize: 1024, format: nil) { buf, _ in
             request.append(buf)
             guard let ch = buf.floatChannelData?[0] else { return }
             var sum: Float = 0

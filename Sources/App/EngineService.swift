@@ -93,7 +93,7 @@ final class EngineService: ObservableObject {
                         do {
                             engine.cacheDirectory = cache
                             let t0 = Date()
-                            try engine.load(modelPath: model.path, mmprojPath: vision?.path, nCtx: Int32(context), compactCache: context >= 32768)
+                            try engine.load(modelPath: model.path, mmprojPath: vision?.path, nCtx: Int32(context), compactCache: context >= 16384)
                             engineLog(String(format: "model loaded in %.1fs, ctx %d, footprint %d MB", Date().timeIntervalSince(t0), context, footprintMB()))
                             k.resume()
                         } catch { k.resume(throwing: error) }
