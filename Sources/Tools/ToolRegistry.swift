@@ -224,6 +224,7 @@ enum ToolRegistry {
             let creator = try await ImageCreator()
             let wanted: ImagePlaygroundStyle = style == "sketch" ? .sketch : (style == "animation" ? .animation : .illustration)
             let styles = creator.availableStyles
+            engineLog("image: creator ok, styles \(styles.map { String(describing: $0) })")
             guard let use = styles.contains(wanted) ? wanted : styles.first else { return ToolResult(text: "Error: no image styles are available on this device.") }
             for try await image in creator.images(for: [.text(prompt)], style: use, limit: 1) {
                 guard let data = UIImage(cgImage: image.cgImage).jpegData(compressionQuality: 0.9) else { continue }
@@ -233,7 +234,11 @@ enum ToolRegistry {
             }
             return ToolResult(text: "Error: no image was produced.")
         } catch let e as ImageCreator.Error {
+            engineLog("image: ImageCreator.Error \(String(reflecting: e)) | sheet available: \(ImagePlaygroundViewController.isAvailable)")
             switch e {
+            case .notSupported, .unavailable where ImagePlaygroundViewController.isAvailable:
+                // Some devices only offer image creation through Apple's own sheet, where the user picks the result.
+                return await ImageSheet.shared.create(prompt: prompt)
             case .notSupported: return ToolResult(text: "Error: image generation is unavailable. It needs Apple Intelligence turned on in Settings. Offer to draw a simple SVG instead.")
             case .unavailable: return ToolResult(text: "Error: image generation is not ready (its models may still be downloading). Offer to draw a simple SVG instead.")
             case .creationCancelled: return ToolResult(text: "Error: image generation was cancelled.")
@@ -241,8 +246,48 @@ enum ToolRegistry {
             default: return ToolResult(text: "Error: image generation failed (\(e.localizedDescription)). The description may not be allowed; try rephrasing.")
             }
         } catch {
+            engineLog("image: other error \(String(reflecting: error))")
             return ToolResult(text: "Error: image generation failed (\(error.localizedDescription)).")
         }
+    }
+}
+
+/// Presents Apple's Image Playground sheet with the prompt filled in and waits for the user to choose an image.
+@available(iOS 18.4, *)
+@MainActor
+final class ImageSheet: NSObject, ImagePlaygroundViewController.Delegate {
+    static let shared = ImageSheet()
+    private var waiting: CheckedContinuation<ToolResult, Never>?
+
+    func create(prompt: String) async -> ToolResult {
+        guard waiting == nil, let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }),
+              var top = scene.keyWindow?.rootViewController else { return ToolResult(text: "Error: the app must be on screen to create images.") }
+        while let p = top.presentedViewController { top = p }
+        let vc = ImagePlaygroundViewController()
+        vc.concepts = [.text(prompt)]
+        vc.delegate = self
+        return await withCheckedContinuation { k in
+            waiting = k
+            top.present(vc, animated: true)
+        }
+    }
+
+    private func finish(_ vc: UIViewController, _ result: ToolResult) {
+        let k = waiting; waiting = nil
+        vc.dismiss(animated: true) { k?.resume(returning: result) }
+    }
+
+    func imagePlaygroundViewController(_ vc: ImagePlaygroundViewController, didCreateImageAt url: URL) {
+        guard let img = UIImage(contentsOfFile: url.path), let data = img.jpegData(compressionQuality: 0.9) else {
+            return finish(vc, ToolResult(text: "Error: the created image could not be read."))
+        }
+        let id = UUID()
+        ChatStore.shared.saveImage(data, id: id)
+        finish(vc, ToolResult(text: "The image was created and is now shown to the user.", imageIDs: [id]))
+    }
+
+    func imagePlaygroundViewControllerDidCancel(_ vc: ImagePlaygroundViewController) {
+        finish(vc, ToolResult(text: "The user closed the image creator without choosing an image. Do not retry unless asked."))
     }
 }
 
