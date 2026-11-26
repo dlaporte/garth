@@ -45,7 +45,7 @@ or download them in the app (Settings > Model).
 
 Launch-time test hooks (environment variables): `GARTH_ASK`, `GARTH_NCTX`, `GARTH_TOOLS=1`, `GARTH_TESTIMAGE=1`,
 `GARTH_VERBOSE=1`, `GARTH_RESET=1`, `GARTH_SCREEN=settings`, `GARTH_MOCK_CTX=<chars>` (mock overflow),
-`GARTH_RESTORE=1` (re-enable system-prompt state restore; it stalled on the iPhone on 2026-11-25, cause unknown, so it is off by default).
+`GARTH_RESTORE=0` (turn off the saved system-prompt snapshot, which is on by default).
 
 ## Things worth knowing
 - 48 of the model's 64 layers keep recurrent state, so memory cannot be rewound. The engine only appends; regenerate,
