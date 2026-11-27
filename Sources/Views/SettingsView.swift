@@ -34,7 +34,6 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Picker("Thinking", selection: $app.settings.think) { ForEach(ThinkMode.allCases) { Text($0.label).tag($0) } }
                     VStack(alignment: .leading) {
                         Text("Creativity: \(app.settings.sampling.temperature, specifier: "%.2f")")
                         Slider(value: $app.settings.sampling.temperature, in: 0...1.5, step: 0.05)
@@ -42,9 +41,7 @@ struct SettingsView: View {
                     Picker("Max reply length", selection: $app.settings.sampling.maxTokens) {
                         Text("Short (512)").tag(512); Text("Medium (1024)").tag(1024); Text("Long (2048)").tag(2048); Text("Very long (4096)").tag(4096)
                     }
-                } header: { Text("Replies") } footer: {
-                    Text("Thinking lets the model reason before answering. It is more accurate on hard questions and slower: the model writes about 10 tokens per second.")
-                }
+                } header: { Text("Replies") }
 
                 Section {
                     Toggle(isOn: $app.settings.tools.calendar) { Label("Calendar", systemImage: "calendar") }
