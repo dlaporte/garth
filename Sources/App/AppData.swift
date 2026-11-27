@@ -143,7 +143,6 @@ final class AppModel: ObservableObject {
         personas = Persona.defaults + (store.load("personas.json", as: [Persona].self) ?? [])
         memories = store.load("memories.json", as: [String].self) ?? []
         chats = store.load("index.json", as: [ConversationMeta].self) ?? []
-        holdLoad = !EngineService.mock && !Titler.shared.ready && chats.contains { $0.titleIsDraft == true }
         EngineService.shared.refreshFiles()
         Downloader.shared.resume()
         if let u = settings.profilesURL, !u.isEmpty { Task { await library.loadRemoteProfiles(from: u) } }
@@ -219,38 +218,24 @@ final class AppModel: ObservableObject {
 
     func stopAll() { for s in sessions.values { s.stop() }; EngineService.shared.cancel() }
 
-    private var holdLoad = false        // drafts are waiting for a title; set at launch, cleared by titleDrafts
     private var titlingNow = false
-    private var heldPrewarm: (UUID?, Bool)?
 
-    /// Titles chats that still carry their first-words title. Without the titling model this falls to
-    /// Apple's, which cannot run while a large model holds the phone's memory: then it only runs while
-    /// nothing is loaded, and loading waits until it is done.
+    /// Titles chats that still carry their first-words title, e.g. ones made before the titling model arrived.
     func titleDrafts() async {
-        guard !titlingNow else { return }
-        let engine = EngineService.shared, own = Titler.shared.ready
-        if !EngineService.mock, own || (engine.loadedModelID == nil && engine.state != .loading) {
-            let drafts = sortedChats.filter { $0.titleIsDraft == true && !$0.preview.isEmpty }.prefix(5)
-            if !drafts.isEmpty {
-                titlingNow = true; holdLoad = !own
-                for m in drafts {
-                    let s = session(for: m)
-                    // nothing better will come for this one: keep its first words rather than retry at every launch
-                    if await !s.retitle(), !s.generating, s.messages.contains(where: { $0.role == .assistant && !$0.content.isEmpty }) {
-                        s.meta.titleIsDraft = nil; s.saveQuietly()
-                    }
-                }
-                titlingNow = false
+        guard !titlingNow, Titler.shared.ready else { return }
+        titlingNow = true; defer { titlingNow = false }
+        for m in sortedChats.filter({ $0.titleIsDraft == true && !$0.preview.isEmpty }).prefix(5) {
+            let s = session(for: m)
+            // nothing better will come for this one: keep its first words rather than retry at every launch
+            if await !s.retitle(), !s.generating, s.messages.contains(where: { $0.role == .assistant && !$0.content.isEmpty }) {
+                s.meta.titleIsDraft = nil; s.saveQuietly()
             }
         }
-        holdLoad = false
-        if let h = heldPrewarm { heldPrewarm = nil; prewarm(persona: h.0, force: h.1) }
     }
 
     /// Loads the model and reads the instructions before the user sends anything. `force` is for an empty chat
     /// that is on screen: it replaces whatever earlier conversation the model still holds.
     func prewarm(persona id: UUID? = nil, force: Bool = false) {
-        if holdLoad { heldPrewarm = (id, force || (heldPrewarm?.1 ?? false)); return }
         let p = persona(id ?? settings.defaultPersona)
         let tools = settings.toolsEnabled ? ToolRegistry.specs(settings.tools) : []
         EngineService.shared.prewarm(context: settings.contextSize,

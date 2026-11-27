@@ -106,7 +106,14 @@ struct SettingsView: View {
 
                 Section {
                     Toggle("Haptics", isOn: $app.settings.haptics)
-                    LabeledContent("Chat titles", value: titlesText)
+                    LabeledContent("Chat titles") {
+                        Label(titlesText, systemImage: Titler.shared.ready ? "checkmark.circle" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(Titler.shared.ready ? Color.secondary : .orange)
+                    }
+                    if !Titler.shared.ready, downloads.progress[Titler.file] == nil, !downloads.verifying.contains(Titler.file) {
+                        if let e = downloads.errors[Titler.file] { Text(e).font(.footnote).foregroundStyle(.secondary) }
+                        Button("Download titling model (\(ModelRef.sizeText(Titler.bytes)))") { Titler.shared.fetchIfNeeded() }
+                    }
                     Button("Delete all chats", role: .destructive) { confirmDelete = true }
                     TextField("Model fixes list (optional https link)", text: Binding(get: { app.settings.profilesURL ?? "" }, set: { app.settings.profilesURL = $0.isEmpty ? nil : $0 }))
                         .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).font(.footnote)
@@ -127,12 +134,12 @@ struct SettingsView: View {
         .tint(Theme.accent)
     }
 
-    /// What names new chats: the small titling model once it has downloaded, Apple's model until then.
+    /// Chats are named by a small model of their own; until it has downloaded they keep their first words.
     private var titlesText: String {
         if Titler.shared.ready { return Titler.name }
-        if let p = downloads.progress[Titler.file] { return "Downloading \(Titler.name) \(Int(p * 100))%" }
-        if downloads.verifying.contains(Titler.file) { return "Checking \(Titler.name)" }
-        return AppleEngine.unavailableReason() == nil ? "Apple Intelligence" : "First words"
+        if let p = downloads.progress[Titler.file] { return "Downloading \(Int(p * 100))%" }
+        if downloads.verifying.contains(Titler.file) { return "Checking download" }
+        return "Off: model not downloaded"
     }
 
     private var stateText: String {

@@ -2,6 +2,7 @@ import Foundation
 
 /// Names chats with a very small model that stays loaded on the CPU, beside whatever model is chatting.
 /// The file is fetched once from Hugging Face and is not offered as a chat model.
+/// Nothing else writes titles: without the file, chats keep their first words and Settings says so.
 @MainActor
 final class Titler {
     static let shared = Titler()
@@ -9,7 +10,7 @@ final class Titler {
     nonisolated static let file = "garth-titler.gguf"
     private static let repo = "bartowski/SmolLM2-360M-Instruct-GGUF", source = "SmolLM2-360M-Instruct-Q8_0.gguf"
     private static let revision = "7be6f65f1db715fe5dc5a4634c0d459b4eed42ec"
-    private static let bytes: Int64 = 386_405_280
+    static let bytes: Int64 = 386_405_280
     private static let sha256 = "c004ac34cce45e03e4452bca472535bc371fcb0d07ae560bba2c57ce4a284b7b"
 
     private let engine = TitleEngine()

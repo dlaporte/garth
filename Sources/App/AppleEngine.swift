@@ -32,32 +32,6 @@ enum AppleEngine {
         return 0
     }
 
-    /// A short title for a chat, from its first exchange. Nil if the model is unavailable or declines.
-    static func title(question: String, reply: String) async -> String? {
-        guard unavailableReason() == nil, #available(iOS 26.0, macOS 26.0, *) else { return nil }
-        // Apple's model sometimes never answers; a title is not worth waiting on.
-        final class Once: @unchecked Sendable { private let lock = NSLock(); private var done = false
-            func claim() -> Bool { lock.lock(); defer { lock.unlock() }; if done { return false }; done = true; return true } }
-        let once = Once()
-        return await withCheckedContinuation { (k: CheckedContinuation<String?, Never>) in
-            let work = Task { () -> Void in
-                let session = LanguageModelSession(instructions: TitleEngine.instructions)
-                let ask = "Write a title for this conversation.\n\nUser: \(question.prefix(600))\n\nAssistant: \(reply.prefix(600))"
-                var title: String?
-                do {
-                    let out = try await session.respond(to: ask, options: GenerationOptions(temperature: 0.2, maximumResponseTokens: 24)).content
-                    engineLog("title: \(out)")
-                    title = TitleEngine.clean(out)
-                } catch { engineLog("title failed: \((error as NSError).domain) \((error as NSError).code)") }
-                if once.claim() { k.resume(returning: title) }
-            }
-            Task {
-                try? await Task.sleep(nanoseconds: 10_000_000_000)
-                if once.claim() { work.cancel(); engineLog("title: timed out"); k.resume(returning: nil) }
-            }
-        }
-    }
-
     static func respond(system: String, history: [Message], prompt: Message, images: [Data], tools: [ToolSpec],
                         params: SamplingParams,
                         runTool: @escaping @Sendable (ToolCall) async -> String,

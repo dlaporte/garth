@@ -89,22 +89,15 @@ final class ChatSession: ObservableObject, Identifiable {
         }
     }
 
-    /// Replaces the first-words title with a short one from the titling model, or from Apple's model
-    /// while that one is not downloaded. Apple's cannot run while a large model is loaded, so the draft
-    /// may stay (`AppModel.titleDrafts` catches up later). A title the user typed is never touched.
+    /// Replaces the first-words title with a short one from the titling model. Without that model the
+    /// first words stay. A title the user typed is never touched.
     @discardableResult
     func retitle() async -> Bool {
         // The latest exchange, not the first: a chat that opens with "Hi" has nothing to name until later.
-        guard meta.titleIsDraft == true, !temporary, !EngineService.mock,
+        guard meta.titleIsDraft == true, !temporary, Titler.shared.ready,
               let q = messages.last(where: { $0.role == .user && !$0.content.isEmpty })?.content,
               let a = messages.last(where: { $0.role == .assistant && !$0.content.isEmpty })?.content else { return false }
-        var title: String?
-        if Titler.shared.ready {
-            title = await Titler.shared.title(question: q, reply: a)
-        } else if engine.loadedModelID == nil, engine.state != .loading {
-            // Apple's model beside a loaded model fails at best and gets the app killed at worst.
-            title = await AppleEngine.title(question: q, reply: a)
-        }
+        let title = await Titler.shared.title(question: q, reply: a)
         guard meta.titleIsDraft == true, !temporary else { return false }
         guard let title else {
             if messages.count >= 12 { meta.titleIsDraft = nil; saveQuietly() }   // the first words will do
