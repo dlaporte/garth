@@ -286,12 +286,12 @@ final class LlamaEngine {
         stats.promptSeconds = Date().timeIntervalSince(t0)
 
         // 4. Sample.
-        try sample(params: params, stops: ["</tool_call>"], keepStop: true, stats: &stats, onPiece: onPiece)
+        try sample(params: params, stops: ["</tool_call>"], keepToolCallEnd: true, stats: &stats, onPiece: onPiece)
         return stats
     }
 
     /// Samples until end of turn, a stop string, the token limit or cancellation.
-    private func sample(params: SamplingParams, stops: [String], keepStop: Bool, stats: inout GenStats, onPiece: (String) -> Void) throws {
+    private func sample(params: SamplingParams, stops: [String], keepToolCallEnd: Bool, stats: inout GenStats, onPiece: (String) -> Void) throws {
         let chain = llama_sampler_chain_init(llama_sampler_chain_default_params())!
         defer { llama_sampler_free(chain) }
         if params.repeatPenalty != 1 {
@@ -308,7 +308,10 @@ final class LlamaEngine {
 
         let t1 = Date()
         var pending = [UInt8]()
-        var text = ""
+        var text = "", sent = text.startIndex       // everything before `sent` has been handed to onPiece
+        // Text that might be the start of a stop string is held back until it is known not to be one.
+        func flush(upTo end: String.Index) { if sent < end { onPiece(String(text[sent..<end])); sent = end } }
+        let longestStop = stops.map(\.count).max() ?? 0
         stats.stop = "length"
         while stats.tokens < params.maxTokens {
             if cancelFlag { stats.stop = "cancelled"; break }
@@ -316,15 +319,25 @@ final class LlamaEngine {
             let tok = llama_sampler_sample(chain, ctx, -1)
             if llama_vocab_is_eog(vocab, tok) { stats.stop = "eos"; break }
             pending += piece(tok)
-            if let s = String(bytes: pending, encoding: .utf8) {
-                pending.removeAll(); text += s; onPiece(s)
-            } else if pending.count > 16 { pending.removeAll() }
+            if let s = String(bytes: pending, encoding: .utf8) { pending.removeAll(); text += s }
+            else if pending.count > 16 { pending.removeAll() }
             let at = nPast
             try decode([tok], logitsLast: true)
             if trackCells { evalToks.append(tok); evalPos.append(at) }
             stats.tokens += 1
-            if let hit = stops.first(where: { text.hasSuffix($0) }) { stats.stop = keepStop && hit == "</tool_call>" ? "tool" : "stop"; break }
+            if stops.isEmpty { flush(upTo: text.endIndex); continue }
+            // a stop can arrive inside a longer piece, so look through the unsent tail rather than only at the very end
+            let from = text.index(sent, offsetBy: -min(longestStop, text.distance(from: text.startIndex, to: sent)))
+            if let hit = stops.compactMap({ s in text.range(of: s, range: from..<text.endIndex).map { (s, $0) } }).min(by: { $0.1.lowerBound < $1.1.lowerBound }) {
+                let isCall = keepToolCallEnd && hit.0 == "</tool_call>"
+                flush(upTo: isCall ? hit.1.upperBound : max(sent, hit.1.lowerBound))     // the call's closing tag is part of the output
+                stats.stop = isCall ? "tool" : "stop"
+                break
+            }
+            let held = stops.compactMap { PromptRenderer.partialTagStart(text, tag: $0) }.min() ?? text.endIndex
+            flush(upTo: max(sent, held))
         }
+        if stats.stop != "tool" && stats.stop != "stop" { flush(upTo: text.endIndex) }
         stats.seconds = Date().timeIntervalSince(t1)
         stats.contextUsed = Int(nCells)
     }
@@ -427,7 +440,7 @@ final class LlamaEngine {
 
         trackCells = true
         defer { trackCells = false }
-        try sample(params: params, stops: stops, keepStop: false, stats: &stats, onPiece: onPiece)
+        try sample(params: params, stops: stops, keepToolCallEnd: false, stats: &stats, onPiece: onPiece)
         return stats
     }
 

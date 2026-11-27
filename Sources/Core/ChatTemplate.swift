@@ -44,9 +44,14 @@ final class ChatTemplate: @unchecked Sendable {
     func parse(_ raw: String, partial: Bool) -> PromptRenderer.Parsed {
         let out = ChatTemplate.take(garth_chat_parse(handle, raw, partial))
         var p = PromptRenderer.Parsed()
-        guard out["error"] == nil else { p.content = raw; return p }
+        // On a failed parse (output cut off mid-thought or mid-call) the bridge still returns what it could read.
+        let failed = out["error"] != nil
         p.content = (out["content"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         p.reasoning = (out["reasoning_content"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if failed {
+            if p.content.isEmpty && p.reasoning.isEmpty { p.content = raw }
+            return p                                        // never run calls from output that did not parse
+        }
         p.thinkingOpen = partial && p.content.isEmpty && !p.reasoning.isEmpty
         for c in out["tool_calls"] as? [[String: Any]] ?? [] {
             guard let name = c["name"] as? String, !name.isEmpty else { continue }

@@ -96,8 +96,9 @@ enum PromptRenderer {
 
     struct Parsed { var reasoning = ""; var content = ""; var toolCalls: [ToolCall] = []; var thinkingOpen = false }
 
-    /// Parses raw model output (complete or still streaming).
-    static func parse(raw: String, thinking: Bool) -> Parsed {
+    /// Parses raw model output. While it is still streaming (`partial`), a call that has not been closed yet
+    /// is reported so the UI can show it; in finished output only closed calls count, so half a call never runs.
+    static func parse(raw: String, thinking: Bool, partial: Bool = false) -> Parsed {
         var p = Parsed()
         var rest = raw
         if thinking {
@@ -113,7 +114,7 @@ enum PromptRenderer {
         if let tc = rest.range(of: "<tool_call>") {
             let body = String(rest[tc.lowerBound...])
             rest = String(rest[..<tc.lowerBound])
-            p.toolCalls = parseToolCalls(body)
+            p.toolCalls = parseToolCalls(body, partial: partial)
         } else if let partial = partialTagStart(rest, tag: "<tool_call>") {
             rest = String(rest[..<partial])
         }
@@ -129,11 +130,13 @@ enum PromptRenderer {
         return nil
     }
 
-    static func parseToolCalls(_ s: String) -> [ToolCall] {
+    private static let functionOpen = try! NSRegularExpression(pattern: "<function=([^>\\s]+)>(.*?)(?:</function>|\\z)", options: [.dotMatchesLineSeparators])
+    private static let functionClosed = try! NSRegularExpression(pattern: "<function=([^>\\s]+)>(.*?)</function>", options: [.dotMatchesLineSeparators])
+    private static let parameter = try! NSRegularExpression(pattern: "<parameter=([^>\\s]+)>\\n?(.*?)\\n?</parameter>", options: [.dotMatchesLineSeparators])
+
+    static func parseToolCalls(_ s: String, partial: Bool = false) -> [ToolCall] {
         var calls: [ToolCall] = []
-        guard let fre = try? NSRegularExpression(pattern: "<function=([^>\\s]+)>(.*?)(?:</function>|\\z)", options: [.dotMatchesLineSeparators]),
-              let pre = try? NSRegularExpression(pattern: "<parameter=([^>\\s]+)>\\n?(.*?)\\n?</parameter>", options: [.dotMatchesLineSeparators])
-        else { return [] }
+        let fre = partial ? functionOpen : functionClosed, pre = parameter
         let ns = s as NSString
         for m in fre.matches(in: s, range: NSRange(location: 0, length: ns.length)) {
             let name = ns.substring(with: m.range(at: 1))

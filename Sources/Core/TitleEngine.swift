@@ -8,7 +8,7 @@ final class TitleEngine {
     var isLoaded: Bool { engine.isLoaded && template != nil }
 
     func load(path: String) throws {
-        try engine.load(modelPath: path, mmprojPath: nil, nCtx: 1024, nGpuLayers: 0, nBatch: 256)
+        try engine.load(modelPath: path, mmprojPath: nil, nCtx: 2048, nGpuLayers: 0, nBatch: 256)
         guard let h = engine.modelHandle, let t = ChatTemplate(model: h) else {
             engine.unload(); throw EngineError.loadFailed("the titling model has no usable chat template")
         }
@@ -59,7 +59,7 @@ final class TitleEngine {
         var line = raw.split(separator: "\n").first.map(String.init) ?? ""
         let junk = CharacterSet(charactersIn: " \"'“”‘’*#.:")
         line = line.trimmingCharacters(in: junk)
-        if line.lowercased().hasPrefix("title") { line = String(line.dropFirst(5)).trimmingCharacters(in: junk) }
+        line = line.replacingOccurrences(of: "^title\\s*[:\\-–]\\s*", with: "", options: [.regularExpression, .caseInsensitive]).trimmingCharacters(in: junk)   // "Title: …", not "Title IX …"
         return line.isEmpty ? nil : String(line.prefix(48))
     }
 }

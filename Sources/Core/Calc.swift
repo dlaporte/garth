@@ -11,7 +11,7 @@ enum Calc {
         for (a, b) in [("×", "*"), ("÷", "/"), ("−", "-"), ("–", "-"), ("**", "^"), ("% of", "/100*"), (" mod ", " m "), ("$", ""), ("=", "")] {
             s = s.replacingOccurrences(of: a, with: b)
         }
-        s = s.replacingOccurrences(of: "(?<=\\d),(?=\\d{3}(\\D|$))", with: "", options: .regularExpression)   // 2,340 -> 2340
+        s = dropGroupingCommas(s)
         s = s.replacingOccurrences(of: "(?<=[\\d)])\\s*x\\s*(?=[\\d(])", with: "*", options: .regularExpression)
         var p = Parser(chars: Array(s))
         let v = try p.expression()
@@ -21,9 +21,28 @@ enum Calc {
         return v
     }
 
+    /// "2,340" -> "2340", but not inside a function call, where a comma separates arguments: max(3,250) stays as it is.
+    static func dropGroupingCommas(_ s: String) -> String {
+        let c = Array(s)
+        var out = "", calls: [Bool] = []            // for each open parenthesis: does it belong to a function call?
+        for i in c.indices {
+            switch c[i] {
+            case "(": calls.append(c[..<i].last(where: { $0 != " " })?.isLetter ?? false)
+            case ")": _ = calls.popLast()
+            case "," where calls.last != true:
+                let next = c[(i + 1)...].prefix(4)       // a digit before, exactly three digits after
+                if i > 0, c[i - 1].isNumber, next.count >= 3, next.prefix(3).allSatisfy(\.isNumber), !(next.count == 4 && next.last!.isNumber) { continue }
+            default: break
+            }
+            out.append(c[i])
+        }
+        return out
+    }
+
     static func format(_ v: Double) -> String {
         if v == v.rounded(), abs(v) < 1e15 { return String(format: "%.0f", v) }
         var s = String(format: "%.10g", v)
+        if s.contains("e-"), abs(v) >= 1e-12 { s = String(format: "%.15f", v) }      // 0.000001, not 1e-06
         if s.contains("."), !s.contains("e") { while s.hasSuffix("0") { s.removeLast() } }
         return s
     }
@@ -145,7 +164,7 @@ enum Calc {
         guard type(of: a) == type(of: b) else { throw Failure(description: "'\(from)' and '\(to)' measure different things") }
         let base = a.converter.baseUnitValue(fromValue: v)
         let out = b.converter.value(fromBaseUnitValue: base)
-        return "\(format(v)) \(from) = \(format((out * 1e6).rounded() / 1e6)) \(to)"
+        return "\(format(v)) \(from) = \(format(out)) \(to)"
     }
 
     // MARK: dates

@@ -85,7 +85,8 @@ enum ToolRegistry {
         }
     }
 
-    static func execute(_ call: ToolCall, app: AppModel) async -> ToolResult {
+    /// `chat` is the conversation the call came from.
+    static func execute(_ call: ToolCall, app: AppModel, chat: UUID? = nil) async -> ToolResult {
         let a = call.arguments.mapValues { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         let t = app.settings.tools
         func off(_ what: String) -> ToolResult { ToolResult(text: "Error: \(what) access is turned off in Garth's settings.") }
@@ -108,7 +109,7 @@ enum ToolRegistry {
             case "date_math":
                 guard t.math else { return off("calculator") }
                 do { return ToolResult(text: try Calc.dateMath(start: a["start"], end: a["end"], addDays: a["add_days"])) } catch { return ToolResult(text: "Error: \(error).") }
-            case "search_chats": return t.chatSearch ? ChatSearch.search(a["query"] ?? "", app: app) : off("chat search")
+            case "search_chats": return t.chatSearch ? ChatSearch.search(a["query"] ?? "", app: app, excluding: chat) : off("chat search")
             case "home_devices": return t.home && homeAndHealthAvailable ? await HomeTools.shared.list() : off("Home")
             case "home_control": return t.home && homeAndHealthAvailable ? await HomeTools.shared.control(device: a["device"] ?? "", action: a["action"] ?? "", value: a["value"]) : off("Home")
             case "health_data": return t.health && homeAndHealthAvailable ? await HealthTools.read(metric: a["metric"] ?? "", days: Int(a["days"] ?? "7") ?? 7) : off("Health")
@@ -121,7 +122,8 @@ enum ToolRegistry {
             case "current_location": return t.location ? await LocationFetcher.shared.describe() : off("location")
             case "generate_image": return t.imageGeneration ? await generateImage(prompt: a["prompt"] ?? "", style: a["style"]) : off("image generation")
             case "remember":
-                guard t.memory, let f = a["fact"], !f.isEmpty else { return ToolResult(text: "Error: nothing to remember.") }
+                guard t.memory else { return off("memory") }
+                guard let f = a["fact"], !f.isEmpty else { return ToolResult(text: "Error: nothing to remember.") }
                 if !app.memories.contains(f) { app.memories.append(f) }
                 return ToolResult(text: "Saved.")
             case "web_search": return t.web ? try await WebTools.search(a["query"] ?? "") : off("web")
@@ -159,9 +161,12 @@ enum ToolRegistry {
 
     static func calendarEvents(start: String?, end: String?) async throws -> ToolResult {
         guard try await events.requestFullAccessToEvents() else { return ToolResult(text: "Error: the user has not allowed calendar access (Settings > Privacy > Calendars).") }
-        let s = parseDate(start) ?? Calendar.current.startOfDay(for: Date())
-        var e = parseDate(end) ?? s.addingTimeInterval(86400)
-        if e <= s || (end?.count ?? 0) <= 10 { e = Calendar.current.startOfDay(for: max(e, s)).addingTimeInterval(86400) }
+        let cal = Calendar.current
+        let nextDay = { (d: Date) in cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: d)) ?? d.addingTimeInterval(86400) }
+        let s = parseDate(start) ?? cal.startOfDay(for: Date())
+        var e = nextDay(s)                                               // no end: just that day
+        if let end, let given = parseDate(end) { e = end.count <= 10 ? nextDay(given) : given }   // a date-only end includes that day
+        if e <= s { e = nextDay(s) }
         let found = events.events(matching: events.predicateForEvents(withStart: s, end: e, calendars: nil)).prefix(40)
         if found.isEmpty { return ToolResult(text: "No events between \(show(s)) and \(show(e)).") }
         let lines = found.map { ev in
@@ -177,6 +182,7 @@ enum ToolRegistry {
         guard let cal = events.defaultCalendarForNewEvents else { return ToolResult(text: "Error: no default calendar.") }
         let ev = EKEvent(eventStore: events)
         ev.title = title; ev.startDate = start
+        if let end = a["end"], !end.isEmpty, parseDate(end) == nil { return ToolResult(text: "Error: the end is not a valid date (YYYY-MM-DDTHH:MM).") }
         ev.endDate = parseDate(a["end"]).flatMap { $0 > start ? $0 : nil } ?? start.addingTimeInterval(3600)
         ev.isAllDay = (a["start"]?.count ?? 0) <= 10
         ev.location = a["location"]; ev.notes = a["notes"]; ev.calendar = cal
@@ -204,12 +210,17 @@ enum ToolRegistry {
         guard let cal = events.defaultCalendarForNewReminders() else { return ToolResult(text: "Error: no default reminders list.") }
         let r = EKReminder(eventStore: events)
         r.title = title; r.calendar = cal
-        if let d = parseDate(due) {
-            r.dueDateComponents = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: d)
-            r.addAlarm(EKAlarm(absoluteDate: d))
+        var when = ""
+        if let due, !due.isEmpty {
+            // saying "set for 9am" about a reminder that has no date would be worse than not creating it
+            guard let d = parseDate(due) else { return ToolResult(text: "Error: the due date is not valid. Use YYYY-MM-DD or YYYY-MM-DDTHH:MM.") }
+            let dayOnly = due.count <= 10                              // a day with no time: due that day, no midnight alert
+            r.dueDateComponents = Calendar.current.dateComponents(dayOnly ? [.year, .month, .day] : [.year, .month, .day, .hour, .minute], from: d)
+            if !dayOnly { r.addAlarm(EKAlarm(absoluteDate: d)) }
+            when = " due \(show(d, allDay: dayOnly))"
         }
         try events.save(r, commit: true)
-        return ToolResult(text: "Created reminder \"\(title)\"" + (parseDate(due).map { " due \(show($0))" } ?? "") + ".")
+        return ToolResult(text: "Created reminder \"\(title)\"\(when).")
     }
 
     // MARK: contacts
@@ -297,7 +308,8 @@ enum ToolRegistry {
         } catch let e as ImageCreator.Error {
             engineLog("image: ImageCreator.Error \(String(reflecting: e)) | sheet available: \(ImagePlaygroundViewController.isAvailable)")
             switch e {
-            case .notSupported, .unavailable where ImagePlaygroundViewController.isAvailable:
+            // `where` binds to one pattern only, so it is written on both
+            case .notSupported where ImagePlaygroundViewController.isAvailable, .unavailable where ImagePlaygroundViewController.isAvailable:
                 // Some devices only offer image creation through Apple's own sheet, where the user picks the result.
                 return await ImageSheet.shared.create(prompt: prompt)
             case .notSupported: return ToolResult(text: "Error: image generation is unavailable. It needs Apple Intelligence turned on in Settings. Offer to draw a simple SVG instead.")
@@ -319,12 +331,15 @@ enum ToolRegistry {
 final class ImageSheet: NSObject, ImagePlaygroundViewController.Delegate {
     static let shared = ImageSheet()
     private var waiting: CheckedContinuation<ToolResult, Never>?
+    private var presenting = false
 
     func create(prompt: String) async -> ToolResult {
-        guard waiting == nil, let top = topViewController() else { return ToolResult(text: "Error: the app must be on screen to create images.") }
+        guard !presenting, let top = topViewController() else { return ToolResult(text: "Error: the app must be on screen to create images.") }
+        presenting = true; defer { presenting = false }
         let vc = ImagePlaygroundViewController()
         vc.concepts = [.text(prompt)]
         vc.delegate = self
+        vc.isModalInPresentation = true      // only its own buttons close it, so the reply always gets an answer
         // The image creator needs several GB; it crashes the app if the model is still in memory.
         await EngineService.shared.suspend()
         let result = await withCheckedContinuation { (k: CheckedContinuation<ToolResult, Never>) in
@@ -372,20 +387,30 @@ enum ImagePrep {
 final class LocationFetcher: NSObject, CLLocationManagerDelegate {
     static let shared = LocationFetcher()
     private let manager = CLLocationManager()
-    private var waiting: [CheckedContinuation<CLLocation?, Never>] = []
+    private var waiting: [UUID: CheckedContinuation<CLLocation?, Never>] = [:]
 
     override init() { super.init(); manager.delegate = self; manager.desiredAccuracy = kCLLocationAccuracyKilometer }
 
     func current() async -> CLLocation? {
         if manager.authorizationStatus == .denied || manager.authorizationStatus == .restricted { return nil }
+        let id = UUID()
         return await withCheckedContinuation { k in
-            waiting.append(k)
+            waiting[id] = k
             if manager.authorizationStatus == .notDetermined { manager.requestWhenInUseAuthorization() } else { manager.requestLocation() }
-            Task { try? await Task.sleep(nanoseconds: 12_000_000_000); self.finish(nil) }
+            expire(id)
         }
     }
 
-    private func finish(_ loc: CLLocation?) { let w = waiting; waiting = []; for k in w { k.resume(returning: loc) } }
+    /// Gives up on one request after 12 seconds, but not while the permission question is still on screen.
+    private func expire(_ id: UUID) {
+        Task {
+            try? await Task.sleep(nanoseconds: 12_000_000_000)
+            if manager.authorizationStatus == .notDetermined, waiting[id] != nil { expire(id); return }
+            waiting.removeValue(forKey: id)?.resume(returning: nil)
+        }
+    }
+
+    private func finish(_ loc: CLLocation?) { let w = waiting; waiting = [:]; for k in w.values { k.resume(returning: loc) } }
 
     nonisolated func locationManagerDidChangeAuthorization(_ m: CLLocationManager) {
         Task { @MainActor in
@@ -424,7 +449,8 @@ enum WebTools {
         }
         s = s.replacingOccurrences(of: "<(br|/p|/div|/li|/h[1-6]|/tr)[^>]*>", with: "\n", options: [.regularExpression, .caseInsensitive])
         s = s.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
-        for (k, v) in ["&nbsp;": " ", "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": "\"", "&#39;": "'", "&#x27;": "'", "&rsquo;": "'", "&mdash;": "-"] {
+        // in a fixed order with &amp; last, so "&amp;lt;" becomes "&lt;" and not "<"
+        for (k, v) in [("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&#x27;", "'"), ("&rsquo;", "'"), ("&mdash;", "-"), ("&amp;", "&")] {
             s = s.replacingOccurrences(of: k, with: v)
         }
         s = s.replacingOccurrences(of: "[ \\t]+", with: " ", options: .regularExpression)
@@ -434,8 +460,16 @@ enum WebTools {
 
     static func read(_ urlString: String) async throws -> ToolResult {
         guard let url = URL(string: urlString), let scheme = url.scheme, ["http", "https"].contains(scheme) else { return ToolResult(text: "Error: a full http(s) URL is required.") }
-        let (data, _) = try await session.data(from: url)
-        let text = strip(String(decoding: data.prefix(1_500_000), as: UTF8.self))
+        // Read as a stream with a cap: a link to a large file must not be pulled into memory whole.
+        let (bytes, response) = try await session.bytes(from: url)
+        if let http = response as? HTTPURLResponse {
+            guard (200..<300).contains(http.statusCode) else { return ToolResult(text: "Error: the site answered \(http.statusCode).") }
+            let type = http.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? "text/html"
+            guard ["text", "html", "json", "xml"].contains(where: type.contains) else { return ToolResult(text: "Error: that link is not a web page (\(type)).") }
+        }
+        var data = Data()
+        for try await b in bytes { data.append(b); if data.count >= 1_500_000 { break } }
+        let text = strip(String(decoding: data, as: UTF8.self))
         return ToolResult(text: text.isEmpty ? "The page had no readable text." : String(text.prefix(6000)))
     }
 

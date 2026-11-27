@@ -280,7 +280,7 @@ final class ChatSession: ObservableObject, Identifiable {
     /// Runs one tool call and returns its result as a transcript message.
     private func runTool(_ call: ToolCall) async -> Message {
         phase = ToolRegistry.label(call.name)
-        let result = await ToolRegistry.execute(call, app: app)
+        let result = await ToolRegistry.execute(call, app: app, chat: id)
         engineLog("tool \(call.name) -> " + result.text.replacingOccurrences(of: "\n", with: " | ").prefix(200))
         var tm = Message(role: .tool, content: result.text, toolName: call.name)
         tm.attachments = result.attachments
@@ -314,11 +314,13 @@ final class ChatSession: ObservableObject, Identifiable {
                 let stats: GenStats
                 if template != nil {
                     var images: [Data] = []
+                    let toolTurns = template?.supportsTools ?? false
                     let msgs = window.map { m -> Message in
                         var m = m
                         m.attachments = m.attachments.filter { a in
                             guard a.kind == .image else { return true }
-                            guard vision, let d = store.imageData(a.id) else { return false }
+                            // a template without tool turns drops them, so their images must not be sent either
+                            guard vision, m.role != .tool || toolTurns, let d = store.imageData(a.id) else { return false }
                             images.append(d); return true
                         }
                         return m
@@ -373,7 +375,7 @@ final class ChatSession: ObservableObject, Identifiable {
     private func apply(raw: String, to id: UUID, think: ThinkMode, final: Bool = false) {
         guard raw.utf8.count >= appliedLen, let i = messages.lastIndex(where: { $0.id == id }) else { return }
         appliedLen = final ? .max : raw.utf8.count       // nothing streamed may replace the finished text
-        let p = parser?(raw, !final) ?? PromptRenderer.parse(raw: raw, thinking: think != .off)
+        let p = parser?(raw, !final) ?? PromptRenderer.parse(raw: raw, thinking: think != .off, partial: !final)
         if ProcessInfo.processInfo.environment["GARTH_TRACE"] != nil {
             let old = messages[i].content, ob = MarkdownParser.parse(old).count, nb = MarkdownParser.parse(p.content).count
             let ol = old.components(separatedBy: "\n").count, nl = p.content.components(separatedBy: "\n").count

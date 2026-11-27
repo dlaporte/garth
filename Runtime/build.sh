@@ -19,6 +19,12 @@ XCF=$ROOT/vendor/build-apple/llama.xcframework
 if [ ! -d "$SRC/common" ]; then
     git clone --depth 1 --branch "$TAG" "$REPO" "$SRC"
 fi
+# The chat code must be built from the same source as the framework it links against.
+HAVE=$(git -C "$SRC" describe --tags --exact-match 2>/dev/null || true)
+if [ "$HAVE" != "$TAG" ]; then
+    echo "vendor/llama-src is at '${HAVE:-unknown}', not $TAG. Remove it (or check out $TAG) and run this again." >&2
+    exit 1
+fi
 
 # The smallest set of common sources that links. Left out on purpose: arg, download, hf-cache, http, console,
 # preset, fit, speculative, ngram-*, llguidance, subproc (see garth_stubs.cpp for the three stand-ins).

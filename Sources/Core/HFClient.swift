@@ -137,7 +137,7 @@ enum HFClient {
             let base = (f.name as NSString).lastPathComponent.lowercased()
             return !isProjector(f) && !base.hasPrefix("mtp-")
                 && base.range(of: "-\\d{5}-of-\\d{5}\\.gguf$", options: .regularExpression) == nil
-                && base.range(of: "imatrix|lora|(^|[-_.])patch|vocab|draft|embedding", options: .regularExpression) == nil
+                && base.range(of: "imatrix|(^|[-_.])lora([-_.]|$)|(^|[-_.])patch|vocab|draft|embedding", options: .regularExpression) == nil
                 && (f.size == 0 || f.size >= max(floor, 50_000_000))
         }
         .map { f in HFModelChoice(model: f, mmproj: projector(for: f, in: projectors), quant: quantName(f.name)) }

@@ -1,7 +1,7 @@
 import Foundation
 
 // Mac test for the download-side core (HFClient, GGUFHeader, FitEstimator); needs the network, not the llama framework.
-//   swiftc -O Sources/Core/HFClient.swift Sources/Core/GGUFHeader.swift Sources/Core/FitEstimator.swift Sources/Core/ModelRef.swift Sources/Core/ToolCatalog.swift Sources/Core/ChatCore.swift Harness/coretest.swift -o /tmp/coretest
+//   swiftc -O Sources/Core/HFClient.swift Sources/Core/GGUFHeader.swift Sources/Core/FitEstimator.swift Sources/Core/ModelRef.swift Sources/Core/ToolCatalog.swift Sources/Core/Calc.swift Sources/Core/PromptRenderer.swift Sources/Core/ChatCore.swift Harness/coretest.swift -o /tmp/coretest
 // Usage: coretest [extra-local.gguf ...]
 @main enum CoreTest {
     static var failures = 0
@@ -15,6 +15,15 @@ import Foundation
     }
 
     static func main() async {
+        // MARK: calculator and tool-call parsing (no network)
+        let sums: [(String, Double)] = [("2,340 + 1", 2341), ("max(3,250)", 250), ("min(5,100)", 5), ("1,000,000 / 4", 250000), ("(1,500 + 500) * 2", 4000)]
+        for (e, want) in sums { let got = try? Calc.evaluate(e); check("calc \(e)", got == want, "\(String(describing: got))") }
+        check("convert keeps small results", ((try? Calc.convert(value: "1", from: "mm", to: "km")) ?? "").hasSuffix("= 0.000001 km"), (try? Calc.convert(value: "1", from: "mm", to: "km")) ?? "threw")
+        let cutCall = "<tool_call>\n<function=create_event>\n<parameter=title>\nLunch\n</parameter>\n<parameter=start>\n2026-11-2"
+        check("a cut-off call is shown while streaming", PromptRenderer.parse(raw: cutCall, thinking: false, partial: true).toolCalls.count == 1)
+        check("a cut-off call is not returned when finished", PromptRenderer.parse(raw: cutCall, thinking: false).toolCalls.isEmpty)
+        check("a closed call is returned", PromptRenderer.parse(raw: cutCall + "7\n</parameter>\n</function>\n</tool_call>", thinking: false).toolCalls.first?.arguments["start"] == "2026-11-27")
+
         // MARK: parseLink
         let links: [(String, String?, String?, String?)] = [
             ("ggml-org/gemma-3-1b-it-GGUF", "ggml-org/gemma-3-1b-it-GGUF", nil, nil),

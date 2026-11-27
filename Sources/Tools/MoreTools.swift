@@ -19,12 +19,13 @@ func topViewController() -> UIViewController? {
 
 @MainActor
 enum ChatSearch {
-    static func search(_ query: String, app: AppModel) -> ToolResult {
+    /// `excluding` is the chat asking, which would otherwise match its own question.
+    static func search(_ query: String, app: AppModel, excluding: UUID? = nil) -> ToolResult {
         let words = query.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init).filter { $0.count > 1 }
         guard !words.isEmpty else { return ToolResult(text: "Error: give some words to search for.") }
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
         var hits: [(score: Int, date: Date, line: String)] = []
-        for meta in app.chats {
+        for meta in app.chats where meta.id != excluding {
             guard let conv = app.store.loadConversation(meta.id) else { continue }
             for m in conv.messages where m.role == .user || m.role == .assistant {
                 let low = m.content.lowercased()
