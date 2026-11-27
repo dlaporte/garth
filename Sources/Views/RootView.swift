@@ -115,7 +115,11 @@ private struct Sidebar: View {
                 GarthMark(size: 36)
                 Text("Garth").font(.title2.bold())
                 Spacer()
-            }.padding(.horizontal, 16).padding(.top, 10)
+                Button(action: settings) {
+                    Image(systemName: "gearshape").font(.system(size: 20, weight: .medium)).foregroundStyle(Theme.accent)
+                        .frame(width: 40, height: 40).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel("Settings")
+            }.padding(.leading, 16).padding(.trailing, 8).padding(.top, 10)
 
             HStack(spacing: 10) {
                 Menu {
@@ -157,16 +161,6 @@ private struct Sidebar: View {
                 }
             }
 
-            Divider()
-            HStack(spacing: 0) {
-                Button(action: settings) {
-                    HStack(spacing: 10) {
-                        Image(systemName: "gearshape.fill").foregroundStyle(.secondary)
-                        Text("Settings").foregroundStyle(.primary)
-                    }.padding(.leading, 18).padding(.vertical, 14).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityLabel("Settings")
-                Spacer()
-            }
         }
         .alert("Rename chat", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Title", text: $renameText)
