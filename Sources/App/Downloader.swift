@@ -28,6 +28,7 @@ final class Downloader: NSObject, ObservableObject, URLSessionDownloadDelegate {
                 for t in tasks { if let n = t.taskDescription { self.progress[n] = self.progress[n] ?? 0 } }
                 // finish any checksum that was interrupted
                 for n in self.expected.keys where self.progress[n] == nil && FileManager.default.fileExists(atPath: ChatStore.documents.appendingPathComponent(n).path) { self.verify(n) }
+                Task { @MainActor in Titler.shared.fetchIfNeeded() }   // only now is it known whether it is already on its way
             }
         }
     }

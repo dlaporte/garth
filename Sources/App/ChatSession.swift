@@ -89,21 +89,28 @@ final class ChatSession: ObservableObject, Identifiable {
         }
     }
 
-    /// Replaces the first-words title with a short one written by Apple's on-device model.
-    /// Keeps the draft if that model is unavailable (it cannot run while a large model is loaded;
-    /// `AppModel.titleDrafts` catches up later). A title the user typed is never touched.
+    /// Replaces the first-words title with a short one from the titling model, or from Apple's model
+    /// while that one is not downloaded. Apple's cannot run while a large model is loaded, so the draft
+    /// may stay (`AppModel.titleDrafts` catches up later). A title the user typed is never touched.
     @discardableResult
     func retitle() async -> Bool {
         guard meta.titleIsDraft == true, !temporary, !EngineService.mock,
               let q = messages.first(where: { $0.role == .user })?.content, !q.isEmpty,
-              let a = messages.first(where: { $0.role == .assistant && !$0.content.isEmpty })?.content,
-              let t = await AppleEngine.title(question: q, reply: a),
-              meta.titleIsDraft == true, !temporary else { return false }
-        meta.title = t
+              let a = messages.first(where: { $0.role == .assistant && !$0.content.isEmpty })?.content else { return false }
+        var title = await Titler.shared.title(question: q, reply: a)
+        if title == nil { title = await AppleEngine.title(question: q, reply: a) }
+        guard let title, meta.titleIsDraft == true, !temporary else { return false }
+        meta.title = title
         meta.titleIsDraft = nil
+        saveQuietly()
+        return true
+    }
+
+    /// Writes the chat without counting it as used just now.
+    func saveQuietly() {
+        guard !temporary else { return }
         app.store.saveConversation(Conversation(meta: meta, messages: messages))
         app.update(meta)
-        return true
     }
 
     private func activeTools(_ model: ModelRef? = nil) -> [ToolSpec] {

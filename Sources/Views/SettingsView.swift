@@ -5,6 +5,7 @@ struct SettingsView: View {
     @ObservedObject var library = ModelLibrary.shared
     @EnvironmentObject var app: AppModel
     @ObservedObject var engine = EngineService.shared
+    @ObservedObject private var downloads = Downloader.shared
     @Environment(\.dismiss) private var dismiss
     @State private var showSetup = false
     @State private var newMemory = ""
@@ -105,6 +106,7 @@ struct SettingsView: View {
 
                 Section {
                     Toggle("Haptics", isOn: $app.settings.haptics)
+                    LabeledContent("Chat titles", value: titlesText)
                     Button("Delete all chats", role: .destructive) { confirmDelete = true }
                     TextField("Model fixes list (optional https link)", text: Binding(get: { app.settings.profilesURL ?? "" }, set: { app.settings.profilesURL = $0.isEmpty ? nil : $0 }))
                         .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).font(.footnote)
@@ -123,6 +125,14 @@ struct SettingsView: View {
             }
         }
         .tint(Theme.accent)
+    }
+
+    /// What names new chats: the small titling model once it has downloaded, Apple's model until then.
+    private var titlesText: String {
+        if Titler.shared.ready { return Titler.name }
+        if let p = downloads.progress[Titler.file] { return "Downloading \(Titler.name) \(Int(p * 100))%" }
+        if downloads.verifying.contains(Titler.file) { return "Checking \(Titler.name)" }
+        return AppleEngine.unavailableReason() == nil ? "Apple Intelligence" : "First words"
     }
 
     private var stateText: String {

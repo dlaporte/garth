@@ -62,7 +62,7 @@ final class ModelLibrary: ObservableObject {
         guard !EngineService.mock else { return }
         let fm = FileManager.default
         let files = ((try? fm.contentsOfDirectory(at: ChatStore.documents, includingPropertiesForKeys: [.fileSizeKey])) ?? [])
-            .filter { $0.pathExtension.lowercased() == "gguf" }
+            .filter { $0.pathExtension.lowercased() == "gguf" && $0.lastPathComponent != Titler.file }   // the titling model is not a chat model
         let names = Set(files.map(\.lastPathComponent))
         let size: (String) -> Int64 = { n in Int64((try? ModelLibrary.url(n).resolvingSymlinksInPath().resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
         let projectors = names.filter { $0.lowercased().contains("mmproj") }

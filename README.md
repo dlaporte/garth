@@ -70,3 +70,7 @@ Launch-time test hooks (environment variables): `GARTH_ASK`, `GARTH_NCTX`, `GART
   8B parameters, and its own context window. Bonsai always uses the full list and the window in Settings.
 - Local only: there is no cloud or server model. Chats stay on the phone. The only network use is Discover and
   downloads (huggingface.co) and the web tools when they are switched on.
+- Chat titles come from a small model (SmolLM2 360M, Q8, about 370 MB) that the app downloads once and keeps
+  loaded on the CPU (`Sources/Core/TitleEngine.swift`, `Sources/App/Titler.swift`). Until it is there, Apple's
+  model writes them, which only works while no large model is loaded. Test titles on the Mac with
+  `Harness/titletest.swift` (build like the harness, with `-parse-as-library` and that file instead of `main.swift`).
