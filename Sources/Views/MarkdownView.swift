@@ -270,13 +270,17 @@ struct WebPreview: UIViewRepresentable {
         let cfg = WKWebViewConfiguration()
         cfg.websiteDataStore = .nonPersistent()
         let v = WKWebView(frame: .zero, configuration: cfg)
-        v.isOpaque = false
+        // a page that sets no background expects a browser's white one, whatever the app's appearance
+        v.backgroundColor = .white; v.scrollView.backgroundColor = .white; v.underPageBackgroundColor = .white
+        v.overrideUserInterfaceStyle = .light
         v.navigationDelegate = context.coordinator
         if allowNetwork { v.loadHTMLString(html, baseURL: nil); return v }
-        let rules = #"[{"trigger":{"url-filter":"^(https?|wss?|ftp):"},"action":{"type":"block"}}]"#
-        WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "garth-offline", encodedContentRuleList: rules) { list, _ in
+        // one rule per scheme: WebKit's rule patterns have no "or"
+        let rules = #"[{"trigger":{"url-filter":"^https?:"},"action":{"type":"block"}},{"trigger":{"url-filter":"^wss?:"},"action":{"type":"block"}},{"trigger":{"url-filter":"^ftp:"},"action":{"type":"block"}}]"#
+        WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "garth-offline-2", encodedContentRuleList: rules) { list, error in
             DispatchQueue.main.async {
-                guard let list else { return }          // without the block in place the page is not shown at all
+                // without the block in place the page is not shown at all
+                guard let list else { engineLog("canvas: the network block could not be built (\(String(describing: error)))"); return }
                 v.configuration.userContentController.add(list)
                 v.loadHTMLString(html, baseURL: nil)
             }

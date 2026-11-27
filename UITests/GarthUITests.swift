@@ -43,6 +43,7 @@ final class GarthUITests: XCTestCase {
         app.buttons["Preview"].tap()
         XCTAssertTrue(app.navigationBars["Canvas"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.webViews.staticTexts["Tip calculator"].waitForExistence(timeout: 10))    // the page really rendered
         app.buttons["Code"].tap()
         app.buttons["Done"].tap()
     }

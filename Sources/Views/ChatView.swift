@@ -12,7 +12,6 @@ struct ChatView: View {
     @EnvironmentObject var app: AppModel
     @ObservedObject var engine = EngineService.shared
     @ObservedObject var library = ModelLibrary.shared
-    @AppStorage("ideasSeen") private var ideasSeen = false
     @ObservedObject var dictation = Dictation.shared
 
     @State private var draft = ""
@@ -38,7 +37,7 @@ struct ChatView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 18) {
-                        if session.messages.isEmpty { EmptyChat(persona: session.persona, ideas: ideasSeen ? [] : ideas) { draft = $0; focused = true } }
+                        if session.messages.isEmpty { EmptyChat(persona: session.persona) }
                         if session.trimmedCount > 0 {
                             Label("Earlier messages no longer fit in the context window and are not seen by the model.", systemImage: "scissors")
                                 .font(.caption).foregroundStyle(.secondary)
@@ -254,7 +253,6 @@ struct ChatView: View {
         let text = draft, atts = pending
         draft = ""; pending = []; photoItems = []
         if app.settings.haptics { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
-        ideasSeen = true
         session.send(text, attachments: atts)
     }
 
@@ -423,11 +421,9 @@ struct AttachmentChip: View {
     }
 }
 
+/// The start of a chat: the mark and the persona's name. Suggestions live under "Try asking" in the + menu.
 struct EmptyChat: View {
     let persona: Persona
-    /// Shown only until the first message has ever been sent; afterwards they live under "Try asking" in the + menu.
-    var ideas: [(String, String)] = []
-    let pick: (String) -> Void
     var body: some View {
         VStack(spacing: 18) {
             Group {
@@ -439,22 +435,8 @@ struct EmptyChat: View {
                         Image(systemName: persona.symbol).font(.system(size: 36, weight: .semibold)).foregroundStyle(.white)
                     }
                 }
-            }.padding(.top, ideas.isEmpty ? 110 : 36)
+            }.padding(.top, 110)
             Text(persona.name).font(.title2.bold())
-            if !ideas.isEmpty {
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                    ForEach(ideas.prefix(6), id: \.1) { idea in
-                        Button { pick(idea.1) } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Image(systemName: idea.0).foregroundStyle(Theme.accent)
-                                Text(idea.1).font(.footnote).foregroundStyle(.primary).multilineTextAlignment(.leading).lineLimit(3)
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 76, alignment: .topLeading).padding(12)
-                            .background(Theme.bubble, in: RoundedRectangle(cornerRadius: 14))
-                        }.buttonStyle(.plain)
-                    }
-                }.padding(.horizontal)
-            }
         }.frame(maxWidth: .infinity)
     }
 }
