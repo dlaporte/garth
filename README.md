@@ -53,7 +53,7 @@ or download them in the app (the model menu > Models…).
 
 Launch-time test hooks (environment variables):
 - `GARTH_ASK=<text>` sends a first message; `GARTH_SWITCH=<model>` then switches model and sends "Hi".
-- `GARTH_MODEL=<substring>` picks the model; `GARTH_NCTX`, `GARTH_TOOLS=1`, `GARTH_TESTIMAGE=1`.
+- `GARTH_MODEL=<substring>` picks the model; `GARTH_NCTX=<tokens>` forces a context window; `GARTH_TOOLS=1`, `GARTH_TESTIMAGE=1`.
 - `GARTH_SCREEN=drawer|settings|models|discover` opens a screen.
 - `GARTH_DOWNLOAD=<repo>`, `GARTH_DELETE_MODEL=<substring>`, `GARTH_DELETE_CHATS=<title prefixes, | separated>`, `GARTH_RESET=1`.
 - Simulator: the engine is a mock unless `GARTH_REAL=1` (add `GARTH_GPU=0`; the simulator's GPU computes garbage).
@@ -80,8 +80,14 @@ Launch-time test hooks (environment variables):
 - Bonsai 2.5 keeps its hand-tuned renderer and saved system-prompt snapshot (`ModelRef.Format.bonsai`).
 - Apple's on-device model (FoundationModels) appears automatically where available.
 - `ModelProfile` entries (see `ModelLibrary.builtInProfiles`) override sampling, stops, template or capabilities per model.
-- Each installed model has options (the slider button in Models): a shorter tool list, on by default for models under
-  8B parameters, and its own context window. Bonsai always uses the full list and the window in Settings.
+- Each installed model has options (the slider button in Models):
+  - Temperature, top-p, top-k and repeat penalty. They start from the publisher's recommendation, fetched once from
+    Hugging Face: the GGUF repo's `params` file, else `generation_config.json` of the model it was converted from
+    (`HFClient.recommendedSampling`). Gated originals and file imports have none and use Garth's defaults.
+  - Context window. "Automatic" is the largest of 4K/8K/16K that fits the phone's memory with that model
+    (`FitEstimator`); there is no global context setting.
+  - A shorter tool list, on by default for models under 8B parameters. Bonsai always uses the full list.
+  Only the maximum reply length is global (Settings).
 - Local only: there is no cloud or server model. Chats stay on the phone. The only network use is Discover and
   downloads (huggingface.co, including the titling model), the optional model-fixes list in Settings, and the web
   tools when they are switched on. Pages the model writes (Canvas) get no network unless the web tools are on.

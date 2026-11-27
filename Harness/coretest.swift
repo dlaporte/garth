@@ -164,6 +164,22 @@ import Foundation
         let stub = Data("GGUF".utf8) + Data([3, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0]) + Data(count: 40)
         check("a 64-byte header is incomplete", GGUFHeader.parse(stub).complete == false)
 
+        // MARK: recommended sampling
+        check("params file is read", ModelSampling(json: ["temperature": 1.0, "top_k": 64, "top_p": 0.95, "repeat_penalty": 1.0, "stop": ["<eos>"]]) == ModelSampling(temperature: 1, topP: 0.95, topK: 64, repeatPenalty: 1))
+        check("an empty generation config gives nothing", ModelSampling(json: ["bos_token_id": 1, "eos_token_id": 2]) == nil)
+        check("greedy test settings are not advice", ModelSampling(json: ["do_sample": false, "temperature": 0.0]) == nil)
+        check("set values override the defaults, the rest stay", ModelSampling(temperature: 0.6, topK: 20).applied(to: SamplingParams()) == { var p = SamplingParams(); p.temperature = 0.6; p.topK = 20; return p }())
+        await live("recommended sampling from Hugging Face") {
+            if case .found(let s, let from) = await HFClient.recommendedSampling(repo: "unsloth/Qwen3-4B-GGUF") {
+                check("the repo's own params file is used", s.temperature == 0.6 && s.topK == 20 && s.topP == 0.95 && from == "unsloth/Qwen3-4B-GGUF", "\(s) from \(from)")
+            } else { check("the repo's own params file is used", false, "nothing found") }
+            if case .found(let s, let from) = await HFClient.recommendedSampling(repo: "bartowski/Qwen_Qwen3-4B-GGUF") {
+                check("otherwise the original model's generation config", s.temperature == 0.6 && from == "Qwen/Qwen3-4B", "\(s) from \(from)")
+            } else { check("otherwise the original model's generation config", false, "nothing found") }
+            if case .none = await HFClient.recommendedSampling(repo: "ggml-org/gemma-3-4b-it-GGUF") { check("a gated original gives no recommendation", true) }
+            else { check("a gated original gives no recommendation", false) }
+        }
+
         // MARK: fit
         let budget = DeviceBudget(gpuBytes: 8 << 30)
         let model: Int64 = 5_993_834_848, params: Int64 = 26_895_998_464

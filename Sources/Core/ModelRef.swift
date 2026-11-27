@@ -1,5 +1,38 @@
 import Foundation
 
+/// Sampling values for one model. Every field is optional: a publisher may give only some, and the user may change only some.
+struct ModelSampling: Codable, Equatable, Hashable {
+    var temperature: Float?
+    var topP: Float?
+    var topK: Int32?
+    var repeatPenalty: Float?
+    var isEmpty: Bool { temperature == nil && topP == nil && topK == nil && repeatPenalty == nil }
+
+    /// Fills `base` with whichever values are set here.
+    func applied(to base: SamplingParams) -> SamplingParams {
+        var s = base
+        if let v = temperature { s.temperature = v }
+        if let v = topP { s.topP = v }
+        if let v = topK { s.topK = v }
+        if let v = repeatPenalty { s.repeatPenalty = v }
+        return s
+    }
+
+    /// Reads an Ollama-style `params` file or a `generation_config.json`; both use these key names.
+    init?(json: [String: Any]) {
+        func num(_ k: String) -> Double? { (json[k] as? NSNumber)?.doubleValue }
+        if json["do_sample"] as? Bool == false { return nil }          // greedy decoding is a test setting, not advice
+        temperature = num("temperature").flatMap { (0...2).contains($0) ? Float($0) : nil }
+        topP = num("top_p").flatMap { $0 > 0 && $0 <= 1 ? Float($0) : nil }
+        topK = num("top_k").flatMap { $0 >= 1 && $0 <= 1000 ? Int32($0) : nil }
+        repeatPenalty = (num("repeat_penalty") ?? num("repetition_penalty")).flatMap { (0.5...2).contains($0) ? Float($0) : nil }
+        if isEmpty { return nil }
+    }
+    init(temperature: Float? = nil, topP: Float? = nil, topK: Int32? = nil, repeatPenalty: Float? = nil) {
+        self.temperature = temperature; self.topP = topP; self.topK = topK; self.repeatPenalty = repeatPenalty
+    }
+}
+
 /// One model the app can talk to: a GGUF file on the phone, or Apple's built-in on-device model.
 struct ModelRef: Codable, Identifiable, Equatable, Hashable {
     enum Kind: String, Codable { case gguf, apple }
@@ -26,6 +59,10 @@ struct ModelRef: Codable, Identifiable, Equatable, Hashable {
     var measuredMB: Int?
     var fewerTools: Bool?               // nil = decided by size
     var context: Int?                   // window chosen for this model; nil = automatic
+    var recommended: ModelSampling?     // what the model's publisher suggests, fetched from Hugging Face
+    var recommendedSource: String?      // where that came from, e.g. "unsloth/Qwen3-4B-GGUF"
+    var sampling: ModelSampling?        // the user's own choices; unset fields fall back to the recommendation
+    var samplingChecked: Bool?          // the publisher's suggestion has been looked up (it may not exist)
 
     /// Small models pick the wrong tool, or invent arguments, when shown a long list.
     var isSmall: Bool {

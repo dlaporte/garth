@@ -60,14 +60,21 @@ final class EngineService: ObservableObject {
         refreshFiles()
     }
 
-    /// The context actually used for a model: the user's choice, limited by what the model was trained for.
-    func context(for m: ModelRef, wanted: Int) -> Int {
-        var c = wanted
-        if !m.isBonsai, let own = m.context { c = own }
+    /// Test hook: GARTH_NCTX forces a window.
+    private static let forcedContext = ProcessInfo.processInfo.environment["GARTH_NCTX"].flatMap { Int($0) }
+
+    /// The largest window that fits this iPhone's memory with this model, within what the model was trained for.
+    func automaticContext(for m: ModelRef) -> Int {
+        var c = Device.fit(file: m.file ?? "", bytes: m.bytes, mmproj: m.mmprojBytes, trained: m.trainedContext, params: m.parameterCount).context
         if let t = m.trainedContext, t > 0 { c = min(c, max(2048, t)) }
-        // other models keep a full-precision cache, so a large one may need a smaller window than the setting asks for
-        if !m.isBonsai, m.bytes > 0 { c = min(c, Device.fit(file: m.file ?? "", bytes: m.bytes, mmproj: m.mmprojBytes, trained: m.trainedContext, params: m.parameterCount).context) }
         return c
+    }
+
+    /// The window a model is loaded with: the one chosen in its options, or the automatic one. Never more than fits.
+    func context(for m: ModelRef) -> Int {
+        if let f = EngineService.forcedContext { return f }
+        let auto = automaticContext(for: m)
+        return min(m.context ?? auto, auto)
     }
 
     private var loadTask: Task<Void, Error>?
@@ -75,7 +82,7 @@ final class EngineService: ObservableObject {
     /// Loads (or reloads at a different context size). Safe to call before every request;
     /// concurrent callers share one load. The load task clears itself before it completes,
     /// so anyone waiting on it resumes with `loadTask == nil`.
-    func ensureLoaded(context wanted: Int) async throws {
+    func ensureLoaded() async throws {
         if EngineService.mock { return }
         if let t = loadTask { _ = try? await t.value }
         guard let m = library.active else { state = .missingModel; throw EngineError.loadFailed("no model is installed yet") }
@@ -83,7 +90,7 @@ final class EngineService: ObservableObject {
             if loadedModelID != nil { await release() }      // Apple's model must not start beside a loaded one
             return
         }
-        let context = self.context(for: m, wanted: wanted)
+        let context = self.context(for: m)
         if state == .ready && loadedContext == context && loadedModelID == m.id { return }
         if let t = loadTask { return try await t.value }
         guard let model = library.url(for: m), FileManager.default.fileExists(atPath: model.path) else {
@@ -188,11 +195,11 @@ final class EngineService: ObservableObject {
     }
 
     /// Loads the model and pre-reads the system prompt in the background.
-    func prewarm(context: Int, system: Segment?, force: Bool = false) {
+    func prewarm(system: Segment?, force: Bool = false) {
         guard !EngineService.mock, !suspended, let m = library.active, m.kind == .gguf else { return }
         Task {
             // the active model may have changed while this one loaded
-            guard (try? await ensureLoaded(context: context)) != nil, loadedModelID == m.id, m.isBonsai, let system, !busy else { return }
+            guard (try? await ensureLoaded()) != nil, loadedModelID == m.id, m.isBonsai, let system, !busy else { return }
             let token = CancelToken(); warmToken = token
             queue.async { [engine] in try? engine.warm(system, force: force, cancel: token) }
         }

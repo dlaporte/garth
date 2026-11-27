@@ -106,6 +106,7 @@ final class ModelLibrary: ObservableObject {
         }
         if out != models { models = out }
         save()
+        fetchRecommendations()
         if notify { EngineService.shared.refreshFiles() }
     }
 
@@ -171,15 +172,43 @@ final class ModelLibrary: ObservableObject {
 
     func profile(for m: ModelRef) -> ModelProfile? { ModelProfile.find(profiles, for: m) }
 
-    /// Sampling settings for a model: the user's, adjusted by the model's profile.
-    func sampling(_ base: SamplingParams, for m: ModelRef) -> SamplingParams {
-        guard let p = profile(for: m) else { return base }
-        var s = base
-        if let v = p.temperature { s.temperature = v }
-        if let v = p.topP { s.topP = v }
-        if let v = p.topK { s.topK = v }
-        if let v = p.repeatPenalty { s.repeatPenalty = v }
+    /// Sampling for a model, each layer overriding the one before: Garth's defaults, the publisher's
+    /// recommendation, the model's profile (a known fix), then what the user set for this model.
+    func sampling(for m: ModelRef, maxTokens: Int) -> SamplingParams {
+        var s = recommendedSampling(for: m)
+        if let own = m.sampling { s = own.applied(to: s) }
+        s.maxTokens = maxTokens
         return s
+    }
+
+    /// What the model uses when the user has changed nothing.
+    func recommendedSampling(for m: ModelRef) -> SamplingParams {
+        var s = (m.recommended ?? ModelSampling()).applied(to: SamplingParams())
+        if let p = profile(for: m) { s = ModelSampling(temperature: p.temperature, topP: p.topP, topK: p.topK, repeatPenalty: p.repeatPenalty).applied(to: s) }
+        return s
+    }
+
+    private var lookingUp: Set<String> = []
+
+    /// Asks Hugging Face once per model for its publisher's sampling values. Bonsai keeps Garth's own tuned values.
+    func fetchRecommendations() {
+        guard !EngineService.mock else { return }
+        for m in models where m.kind == .gguf && !m.isBonsai && m.samplingChecked != true && !lookingUp.contains(m.id) {
+            guard let repo = m.repo else { continue }
+            lookingUp.insert(m.id)
+            Task {
+                let answer = await HFClient.recommendedSampling(repo: repo)
+                lookingUp.remove(m.id)
+                guard var c = models.first(where: { $0.id == m.id }) else { return }
+                switch answer {
+                case .found(let s, let source): c.recommended = s; c.recommendedSource = source; c.samplingChecked = true
+                    engineLog("recommended sampling for \(m.id) from \(source): \(s)")
+                case .none: c.samplingChecked = true; engineLog("no recommended sampling published for \(m.id)")
+                case .failed: return                                    // offline: asked again at the next scan
+                }
+                update(c)
+            }
+        }
     }
 
     /// Copies a GGUF picked in the Files app into Documents. The copy runs off the main thread and lands under a

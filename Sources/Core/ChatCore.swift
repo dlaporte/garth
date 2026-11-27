@@ -24,6 +24,15 @@ struct Attachment: Codable, Identifiable, Equatable {
     var text: String?
 }
 
+/// Garth's own sampling defaults, tuned for Bonsai; a model's recommendation or the user's choice replaces them.
+struct SamplingParams: Codable, Equatable {
+    var temperature: Float = 0.7
+    var topP: Float = 0.8
+    var topK: Int32 = 20
+    var repeatPenalty: Float = 1.05
+    var maxTokens = 2048
+}
+
 /// Why a reply ended.
 enum StopReason: String, Codable {
     case eos, length, cancelled, context

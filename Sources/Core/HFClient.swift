@@ -51,6 +51,32 @@ enum HFClient {
         return r
     }
 
+    enum Recommendation { case found(ModelSampling, source: String), none, failed }
+
+    /// The sampling values a model's publisher suggests. GGUF repos made for Ollama carry them in a `params` file;
+    /// otherwise the repo the model was converted from may have them in `generation_config.json` (not readable when
+    /// that repo is gated). `.failed` means the network did not answer, so it is worth asking again later.
+    static func recommendedSampling(repo: String) async -> Recommendation {
+        func fetch(_ repo: String, _ file: String) async -> (ModelSampling?, reached: Bool) {
+            var req = URLRequest(url: downloadURL(repo: repo, file: file, revision: nil))
+            req.setValue("garth/1", forHTTPHeaderField: "User-Agent")
+            guard let (data, status) = try? await transport(req), status > 0 else { return (nil, false) }
+            guard status == 200, data.count < 100_000, let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return (nil, true) }
+            return (ModelSampling(json: obj), true)
+        }
+        let own = await fetch(repo, "params")
+        if let s = own.0 { return .found(s, source: repo) }
+        guard own.reached else { return .failed }
+        let path = repo.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? repo
+        guard let url = URL(string: "\(host)/api/models/\(path)"), let info = try? await json(url) as? [String: Any] else { return .failed }
+        let card = info["cardData"] as? [String: Any]
+        let bases = (card?["base_model"] as? [String]) ?? (card?["base_model"] as? String).map { [$0] } ?? []
+        guard let base = bases.first, base != repo else { return .none }
+        let upstream = await fetch(base, "generation_config.json")
+        if let s = upstream.0 { return .found(s, source: base) }
+        return upstream.reached ? .none : .failed
+    }
+
     /// The network call, replaceable by the Mac test.
     static var transport: (URLRequest) async throws -> (Data, Int) = { req in
         var req = req

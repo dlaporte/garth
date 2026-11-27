@@ -25,8 +25,7 @@ struct Persona: Codable, Identifiable, Equatable, Hashable {
 }
 
 struct AppSettings: Codable, Equatable {
-    var contextSize = 8192
-    var sampling = SamplingParams()
+    var maxTokens = 2048            // longest reply; temperature and context window belong to each model (ModelRef)
     var think: ThinkMode = .off
     var tools = ToolToggles()
     var toolsEnabled = true
@@ -36,6 +35,27 @@ struct AppSettings: Codable, Equatable {
     var haptics = true
     var defaultPersona = Persona.defaults[0].id
     var profilesURL: String?        // optional list of per-model fixes (see ModelProfile)
+
+    init() {}
+
+    /// Tolerant of files from other versions: a missing key keeps its default instead of discarding every setting.
+    /// Older files held the reply length inside a global `sampling` block, with a temperature that is now per model.
+    init(from decoder: Decoder) throws {
+        enum Old: String, CodingKey { case sampling }
+        struct OldSampling: Decodable { var maxTokens: Int? }
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let old = try? decoder.container(keyedBy: Old.self).decode(OldSampling.self, forKey: .sampling)
+        maxTokens = (try? c.decode(Int.self, forKey: .maxTokens)) ?? old?.maxTokens ?? maxTokens
+        think = (try? c.decode(ThinkMode.self, forKey: .think)) ?? think
+        tools = (try? c.decode(ToolToggles.self, forKey: .tools)) ?? tools
+        toolsEnabled = (try? c.decode(Bool.self, forKey: .toolsEnabled)) ?? toolsEnabled
+        autoSpeak = (try? c.decode(Bool.self, forKey: .autoSpeak)) ?? autoSpeak
+        speechRate = (try? c.decode(Float.self, forKey: .speechRate)) ?? speechRate
+        voiceID = try? c.decode(String.self, forKey: .voiceID)
+        haptics = (try? c.decode(Bool.self, forKey: .haptics)) ?? haptics
+        defaultPersona = (try? c.decode(UUID.self, forKey: .defaultPersona)) ?? defaultPersona
+        profilesURL = try? c.decode(String.self, forKey: .profilesURL)
+    }
 }
 
 struct ConversationMeta: Codable, Identifiable, Equatable, Hashable {
@@ -193,9 +213,7 @@ final class AppModel: ObservableObject {
     private var sessions: [UUID: ChatSession] = [:]
 
     init() {
-        var loaded = store.load("settings.json", as: AppSettings.self) ?? AppSettings()
-        loaded.contextSize = min(loaded.contextSize, 16384)   // larger windows made iOS close the app
-        settings = loaded
+        settings = store.load("settings.json", as: AppSettings.self) ?? AppSettings()
         personas = Persona.defaults + (store.load("personas.json", as: [Persona].self) ?? [])
         memories = store.load("memories.json", as: [String].self) ?? []
         chats = store.load("index.json", as: [ConversationMeta].self) ?? []
@@ -213,7 +231,6 @@ final class AppModel: ObservableObject {
         }
         if let gone = env["GARTH_DELETE_MODEL"]?.lowercased(), let m = library.models.first(where: { $0.id.lowercased().contains(gone) }) { library.delete(m) }
         pendingAsk = env["GARTH_ASK"]   // test hook
-        if let c = env["GARTH_NCTX"].flatMap({ Int($0) }) { settings.contextSize = c }   // test hook
         if env["GARTH_TOOLS"] == "1" { settings.toolsEnabled = true }
         if let t = env["GARTH_DELETE_CHATS"] {      // test hook: remove chats whose title starts with any of these (| separated)
             let gone = { (c: ConversationMeta) in t.split(separator: "|").contains { c.title.hasPrefix($0) } }
@@ -317,8 +334,7 @@ final class AppModel: ObservableObject {
     func prewarm(persona id: UUID? = nil, force: Bool = false) {
         let p = persona(id ?? settings.defaultPersona)
         let tools = self.tools(for: library.active)
-        EngineService.shared.prewarm(context: settings.contextSize,
-                                     system: PromptRenderer.systemSegment(system: systemPrompt(for: p), tools: tools, think: settings.think), force: force)
+        EngineService.shared.prewarm(system: PromptRenderer.systemSegment(system: systemPrompt(for: p), tools: tools, think: settings.think), force: force)
     }
 
     /// System prompt = persona + stable context. Date is day-granular so the cached prefix survives the day.

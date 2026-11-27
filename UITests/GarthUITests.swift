@@ -98,6 +98,7 @@ final class GarthUITests: XCTestCase {
         app.buttons["Options for Gemma 3 1B"].tap()                // per-model options
         XCTAssertTrue(app.navigationBars["Gemma 3 1B"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Context window"].exists)
+        XCTAssertTrue(app.staticTexts["Temperature"].exists)       // sampling is set per model
         app.navigationBars["Gemma 3 1B"].buttons["Done"].tap()
         app.staticTexts["Gemma 3 1B"].tap()                       // use the second model
         app.navigationBars["Models"].buttons["Done"].tap()

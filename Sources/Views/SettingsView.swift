@@ -24,21 +24,14 @@ struct SettingsView: View {
                             Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
                         }
                     }.foregroundStyle(.primary)
-                    Picker("Context window", selection: $app.settings.contextSize) {
-                        Text("4K tokens").tag(4096); Text("8K tokens").tag(8192); Text("16K tokens").tag(16384)
-                    }
                     if engine.memoryMB > 0 { LabeledContent("Memory in use", value: "\(engine.memoryMB) MB of 6,144 MB") }
                     if engine.state == .ready && !EngineService.mock { Button("Unload model from memory") { engine.unload() }.disabled(app.anyGenerating) }
                 } header: { Text("Model") } footer: {
-                    Text("A larger window remembers more of the conversation and fits bigger documents, and uses more memory. 16K stores the attention cache in a compact 4-bit form to save memory. If iOS closes the app mid-reply, choose a smaller window. Changing the window reloads the model on the next message.")
+                    Text("Temperature and context window are set for each model: open Models and tap a model's options button.")
                 }
 
                 Section {
-                    VStack(alignment: .leading) {
-                        Text("Creativity: \(app.settings.sampling.temperature, specifier: "%.2f")")
-                        Slider(value: $app.settings.sampling.temperature, in: 0...1.5, step: 0.05)
-                    }
-                    Picker("Max reply length", selection: $app.settings.sampling.maxTokens) {
+                    Picker("Max reply length", selection: $app.settings.maxTokens) {
                         Text("Short (512)").tag(512); Text("Medium (1024)").tag(1024); Text("Long (2048)").tag(2048); Text("Very long (4096)").tag(4096)
                     }
                 } header: { Text("Replies") }

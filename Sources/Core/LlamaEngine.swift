@@ -1,14 +1,6 @@
 import Foundation
 import llama
 
-struct SamplingParams: Codable, Equatable {
-    var temperature: Float = 0.7
-    var topP: Float = 0.8
-    var topK: Int32 = 20
-    var repeatPenalty: Float = 1.05
-    var maxTokens = 2048
-}
-
 enum EngineError: Error, CustomStringConvertible {
     case notLoaded, loadFailed(String), decodeFailed(Int32), cancelled
     /// Anything else that stopped a request; the text is the whole message.

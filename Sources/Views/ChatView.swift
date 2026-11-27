@@ -105,8 +105,8 @@ struct ChatView: View {
             if session.messages.isEmpty && !session.generating { app.prewarm(persona: session.meta.personaID, force: true) }
         }
         .onChange(of: app.settings) { old, new in
-            // tools, thinking mode or context changed: the instructions are different, so read them again early
-            guard old.tools != new.tools || old.toolsEnabled != new.toolsEnabled || old.think != new.think || old.contextSize != new.contextSize else { return }
+            // tools or thinking mode changed: the instructions are different, so read them again early
+            guard old.tools != new.tools || old.toolsEnabled != new.toolsEnabled || old.think != new.think else { return }
             if session.messages.isEmpty && !session.generating { app.prewarm(persona: session.meta.personaID, force: true) }
         }
         .onChange(of: app.pendingVoice) { _, _ in consumePending() }
@@ -359,12 +359,12 @@ struct ChatView: View {
         var name = original
         guard !text.isEmpty else { notice = "No readable text was found in that file."; return }
         // Leave about half the context for the conversation; ~3.5 characters per token.
-        let window = library.active.map { $0.kind == .apple ? AppleEngine.contextSize() : EngineService.shared.context(for: $0, wanted: app.settings.contextSize) } ?? app.settings.contextSize
+        let window = library.active.map { $0.kind == .apple ? AppleEngine.contextSize() : EngineService.shared.context(for: $0) } ?? 8192
         let budget = Int(Double(window) * 0.5 * 3.5)
         if text.count > budget {
             text = String(text.prefix(budget)) + "\n[…document truncated…]"
             name += " (first \(budget / 1000)K characters)"
-            notice = "That document is longer than the context window, so only the beginning was attached. A larger context size in Settings fits more."
+            notice = "That document is longer than the context window, so only the beginning was attached. A larger context window, where this model's options offer one, fits more."
         }
         pending.append(Attachment(kind: .document, name: name, text: text))
     }

@@ -168,6 +168,73 @@ struct ModelsView: View {
 
 // MARK: one installed model
 
+/// Temperature and the other sampling values for one model: the publisher's recommendation unless the user changes it.
+struct SamplingSection: View {
+    let model: ModelRef
+    @ObservedObject var library = ModelLibrary.shared
+    @State private var advanced = false
+
+    private var base: SamplingParams { library.recommendedSampling(for: model) }
+    private var now: SamplingParams { (model.sampling ?? ModelSampling()).applied(to: base) }
+
+    private func set(_ change: (inout ModelSampling) -> Void) {
+        var m = model, s = m.sampling ?? ModelSampling()
+        change(&s)
+        // a value put back to the recommendation is no longer a choice of the user's
+        // (compared loosely: a slider's 0.60 is not bit-for-bit the 0.6 in a file)
+        func same(_ a: Float?, _ b: Float) -> Bool { a.map { abs($0 - b) < 0.001 } ?? false }
+        if same(s.temperature, base.temperature) { s.temperature = nil }
+        if same(s.topP, base.topP) { s.topP = nil }
+        if s.topK == base.topK { s.topK = nil }
+        if same(s.repeatPenalty, base.repeatPenalty) { s.repeatPenalty = nil }
+        m.sampling = s.isEmpty ? nil : s
+        library.update(m)
+    }
+
+    private var sourceText: String {
+        if model.isBonsai { return "Bonsai starts from values tuned for it in Garth." }
+        if model.kind == .apple { return "Apple publishes no recommendation; this starts from Garth's default." }
+        if let from = model.recommendedSource, model.recommended != nil { return "Starts from the publisher's recommendation (\(from))." }
+        if model.samplingChecked == true { return "The publisher gives no recommendation; this starts from Garth's defaults." }
+        return model.repo == nil ? "Added from a file, so there is no publisher recommendation; this starts from Garth's defaults."
+                                 : "The publisher's recommendation has not been fetched yet; this starts from Garth's defaults."
+    }
+
+    var body: some View {
+        Section {
+            VStack(alignment: .leading) {
+                HStack {
+                    Text("Temperature")
+                    Spacer()
+                    Text(String(format: "%.2f", now.temperature)).monospacedDigit().foregroundStyle(.secondary)
+                }
+                Slider(value: Binding(get: { now.temperature }, set: { v in set { $0.temperature = v } }), in: 0...1.5, step: 0.05)
+                    .accessibilityLabel("Temperature")
+            }
+            if model.kind == .gguf {
+                DisclosureGroup("Advanced", isExpanded: $advanced) {
+                    VStack(alignment: .leading) {
+                        HStack { Text("Top-p"); Spacer(); Text(String(format: "%.2f", now.topP)).monospacedDigit().foregroundStyle(.secondary) }
+                        Slider(value: Binding(get: { now.topP }, set: { v in set { $0.topP = v } }), in: 0.05...1, step: 0.05).accessibilityLabel("Top-p")
+                    }
+                    Stepper(value: Binding(get: { Int(now.topK) }, set: { v in set { $0.topK = Int32(v) } }), in: 1...200) {
+                        HStack { Text("Top-k"); Spacer(); Text("\(now.topK)").monospacedDigit().foregroundStyle(.secondary) }
+                    }
+                    VStack(alignment: .leading) {
+                        HStack { Text("Repeat penalty"); Spacer(); Text(String(format: "%.2f", now.repeatPenalty)).monospacedDigit().foregroundStyle(.secondary) }
+                        Slider(value: Binding(get: { now.repeatPenalty }, set: { v in set { $0.repeatPenalty = v } }), in: 1...1.5, step: 0.01).accessibilityLabel("Repeat penalty")
+                    }
+                }
+            }
+            if model.sampling != nil {
+                Button("Reset to recommended (temperature \(String(format: "%.2f", base.temperature)))") { var m = model; m.sampling = nil; library.update(m) }
+            }
+        } header: { Text("Replies") } footer: {
+            Text("\(sourceText) Lower temperature is more predictable, higher is more varied.")
+        }
+    }
+}
+
 struct ModelOptionsView: View {
     let id: String
     @ObservedObject var library = ModelLibrary.shared
@@ -185,19 +252,20 @@ struct ModelOptionsView: View {
                             Text("Offers only calendar, reminders, location, maths and (if turned on) the web. Small models choose tools more reliably from a short list, and it leaves more room for the conversation.\(m.fewerTools == nil ? (m.isSmall ? " On by default for a model this size." : " Off by default for a model this size.") : "")")
                         }
                     }
-                    if m.kind == .gguf && !bonsai {
-                        let most = Device.fit(file: m.file ?? "", bytes: m.bytes, mmproj: m.mmprojBytes, trained: m.trainedContext, params: m.parameterCount).context
+                    SamplingSection(model: m)
+                    if m.kind == .gguf {
+                        let auto = EngineService.shared.automaticContext(for: m)
                         Section {
                             Picker("Context window", selection: Binding(get: { m.context ?? 0 }, set: { v in var c = m; c.context = v == 0 ? nil : v; library.update(c) })) {
-                                Text("Automatic").tag(0)
-                                ForEach([4096, 8192, 16384].filter { $0 <= most || $0 == m.context }, id: \.self) { Text("\($0 / 1024)K tokens").tag($0) }
+                                Text("Automatic (\(auto / 1024)K)").tag(0)
+                                ForEach([4096, 8192, 16384].filter { $0 <= auto || $0 == m.context }, id: \.self) { Text("\($0 / 1024)K tokens").tag($0) }
                             }
                         } footer: {
-                            Text("Automatic follows the window chosen in Settings, up to \(most / 1024)K for this model. A smaller window uses less memory; the model reloads on the next message.")
+                            Text("Automatic is the largest window that fits this iPhone's memory with this model. A larger window remembers more of the conversation; a smaller one uses less memory. The model reloads on the next message.")
                         }
                     }
                     if bonsai {
-                        Section { Text("Bonsai uses the full tool list and the context window chosen in Settings.").font(.footnote).foregroundStyle(.secondary) }
+                        Section { Text("Bonsai always uses the full tool list.").font(.footnote).foregroundStyle(.secondary) }
                     }
                     Section("About") {
                         if let f = m.file { LabeledContent("File", value: f) }

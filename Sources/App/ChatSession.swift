@@ -133,7 +133,7 @@ final class ChatSession: ObservableObject, Identifiable {
         let think = model.supportsThinking ? settings.think : .off
         let system = app.systemPrompt(for: persona)
         let tools = app.tools(for: model)
-        let sampling = app.library.sampling(settings.sampling, for: model)
+        let sampling = app.library.sampling(for: model, maxTokens: settings.maxTokens)
         meta.modelName = model.name; meta.modelID = model.id
         speakStream = speak
         Speaker.shared.muted = false
@@ -141,7 +141,7 @@ final class ChatSession: ObservableObject, Identifiable {
         defer { if speak { speakStream = false; Speaker.shared.endStream() } }
         do {
             phase = "Loading model…"
-            try await engine.ensureLoaded(context: settings.contextSize)
+            try await engine.ensureLoaded()
             if cancel.isCancelled { return }
             if model.kind == .apple {
                 try await appleTurn(model, system: system, tools: tools, params: sampling, speak: speak)
@@ -149,7 +149,7 @@ final class ChatSession: ObservableObject, Identifiable {
             }
             for step in 0..<6 {
                 if step > 0 {       // a tool may have unloaded the model
-                    phase = "Loading model…"; try await engine.ensureLoaded(context: settings.contextSize)
+                    phase = "Loading model…"; try await engine.ensureLoaded()
                     if cancel.isCancelled { return }
                 }
                 let reply = Message(role: .assistant)
@@ -343,7 +343,7 @@ final class ChatSession: ObservableObject, Identifiable {
                 // Drop the oldest turns (about half), always keeping the latest user turn.
                 let lastUser = messages[..<index].lastIndex { $0.role == .user } ?? windowStart
                 guard windowStart < lastUser else {
-                    throw EngineError.failed("this message is too long for the \(engine.loadedContext)-token context. Raise the context size in Settings or shorten it.")
+                    throw EngineError.failed("this message is too long for the \(engine.loadedContext)-token context window. Shorten it, or choose a larger window in this model's options if one is offered.")
                 }
                 var next = windowStart + max(1, (lastUser - windowStart + 1) / 2)
                 while next < lastUser && messages[next].role != .user { next += 1 }
