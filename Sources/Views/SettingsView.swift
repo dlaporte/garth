@@ -97,8 +97,12 @@ struct SettingsView: View {
                 Section {
                     Toggle("Haptics", isOn: $app.settings.haptics)
                     LabeledContent("Chat titles") {
-                        Label(titlesText, systemImage: Titler.shared.ready ? "checkmark.circle" : "exclamationmark.triangle.fill")
-                            .foregroundStyle(Titler.shared.ready ? Color.secondary : .orange)
+                        // a plain row, not a Label: inside a form row a Label's content grew to fill the screen
+                        HStack(spacing: 6) {
+                            if !Titler.shared.ready { Image(systemName: "exclamationmark.triangle.fill") }
+                            Text(titlesText)
+                        }
+                        .foregroundStyle(Titler.shared.ready ? Color.secondary : .orange)
                     }
                     if !Titler.shared.ready, downloads.progress[Titler.file] == nil, !downloads.verifying.contains(Titler.file) {
                         if let e = downloads.errors[Titler.file] { Text(e).font(.footnote).foregroundStyle(.secondary) }

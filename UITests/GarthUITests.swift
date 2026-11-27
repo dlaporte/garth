@@ -129,6 +129,10 @@ final class GarthUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Chef"].waitForExistence(timeout: 5))
         for _ in 0..<3 where !app.buttons["Delete all chats"].isHittable { list.swipeUp() }
         XCTAssertTrue(app.buttons["Delete all chats"].exists)
+        // rows keep their normal height (the Chat titles row once grew to fill the screen)
+        let titles = app.staticTexts["Chat titles"].frame, policy = app.descendants(matching: .any)["Privacy policy"].firstMatch.frame
+        XCTAssertFalse(titles.isEmpty || policy.isEmpty)
+        XCTAssertLessThan(policy.minY - titles.maxY, 170)
         app.navigationBars["Settings"].buttons["Done"].tap()
     }
 
