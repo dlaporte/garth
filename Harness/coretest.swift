@@ -176,8 +176,9 @@ import Foundation
             if case .found(let s, let from) = await HFClient.recommendedSampling(repo: "bartowski/Qwen_Qwen3-4B-GGUF") {
                 check("otherwise the original model's generation config", s.temperature == 0.6 && from == "Qwen/Qwen3-4B", "\(s) from \(from)")
             } else { check("otherwise the original model's generation config", false, "nothing found") }
-            if case .none = await HFClient.recommendedSampling(repo: "ggml-org/gemma-3-4b-it-GGUF") { check("a gated original gives no recommendation", true) }
-            else { check("a gated original gives no recommendation", false) }
+            if case .found(let s, let from) = await HFClient.recommendedSampling(repo: "ggml-org/gemma-3-4b-it-GGUF") {
+                check("a gated original falls back to another conversion's params", s.temperature == 1.0 && s.topK == 64 && from == "unsloth/gemma-3-4b-it-GGUF", "\(s) from \(from)")
+            } else { check("a gated original falls back to another conversion's params", false, "nothing found") }
         }
 
         // MARK: fit

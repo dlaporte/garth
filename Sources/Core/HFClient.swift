@@ -55,7 +55,7 @@ enum HFClient {
 
     /// The sampling values a model's publisher suggests. GGUF repos made for Ollama carry them in a `params` file;
     /// otherwise the repo the model was converted from may have them in `generation_config.json` (not readable when
-    /// that repo is gated). `.failed` means the network did not answer, so it is worth asking again later.
+    /// that repo is gated), and failing that another conversion of the same model may. `.failed` means the network did not answer, so it is worth asking again later.
     static func recommendedSampling(repo: String) async -> Recommendation {
         func fetch(_ repo: String, _ file: String) async -> (ModelSampling?, reached: Bool) {
             var req = URLRequest(url: downloadURL(repo: repo, file: file, revision: nil))
@@ -74,7 +74,19 @@ enum HFClient {
         guard let base = bases.first, base != repo else { return .none }
         let upstream = await fetch(base, "generation_config.json")
         if let s = upstream.0 { return .found(s, source: base) }
-        return upstream.reached ? .none : .failed
+        guard upstream.reached else { return .failed }
+        // Last resort: another conversion of the same model that does publish a `params` file. Second-hand, but
+        // the same weights; only the most downloaded few are asked, which keeps odd derivatives out.
+        var c = URLComponents(string: host + "/api/models")!
+        c.queryItems = [URLQueryItem(name: "filter", value: "gguf"), URLQueryItem(name: "filter", value: "base_model:quantized:\(base)"),
+                        URLQueryItem(name: "sort", value: "downloads"), URLQueryItem(name: "direction", value: "-1"), URLQueryItem(name: "limit", value: "5")]
+        guard let others = try? await json(c.url!) as? [[String: Any]] else { return .failed }
+        for other in others.compactMap({ $0["id"] as? String }) where other != repo {
+            let r = await fetch(other, "params")
+            if let s = r.0 { return .found(s, source: other) }
+            if !r.reached { return .failed }
+        }
+        return .none
     }
 
     /// The network call, replaceable by the Mac test.

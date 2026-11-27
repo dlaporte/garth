@@ -194,8 +194,8 @@ struct SamplingSection: View {
     private var sourceText: String {
         if model.isBonsai { return "Bonsai starts from values tuned for it in Garth." }
         if model.kind == .apple { return "Apple publishes no recommendation; this starts from Garth's default." }
-        if let from = model.recommendedSource, model.recommended != nil { return "Starts from the publisher's recommendation (\(from))." }
-        if model.samplingChecked == true { return "The publisher gives no recommendation; this starts from Garth's defaults." }
+        if let from = model.recommendedSource, model.recommended != nil { return from == model.repo ? "Starts from the publisher's recommendation." : "Starts from the values recommended by \(from)." }
+        if model.samplingLookup != nil { return "The publisher gives no recommendation; this starts from Garth's defaults." }
         return model.repo == nil ? "Added from a file, so there is no publisher recommendation; this starts from Garth's defaults."
                                  : "The publisher's recommendation has not been fetched yet; this starts from Garth's defaults."
     }

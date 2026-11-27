@@ -83,7 +83,7 @@ Launch-time test hooks (environment variables):
 - Each installed model has options (the slider button in Models):
   - Temperature, top-p, top-k and repeat penalty. They start from the publisher's recommendation, fetched once from
     Hugging Face: the GGUF repo's `params` file, else `generation_config.json` of the model it was converted from
-    (`HFClient.recommendedSampling`). Gated originals and file imports have none and use Garth's defaults.
+    (`HFClient.recommendedSampling`), else another popular conversion of the same model that has a `params` file. File imports have none and use Garth's defaults.
   - Context window. "Automatic" is the largest of 4K/8K/16K that fits the phone's memory with that model
     (`FitEstimator`); there is no global context setting.
   - A shorter tool list, on by default for models under 8B parameters. Bonsai always uses the full list.

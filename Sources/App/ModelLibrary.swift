@@ -189,11 +189,13 @@ final class ModelLibrary: ObservableObject {
     }
 
     private var lookingUp: Set<String> = []
+    /// Raised when the lookup learns a new source, so models that came up empty before are asked again.
+    private static let lookupVersion = 2
 
     /// Asks Hugging Face once per model for its publisher's sampling values. Bonsai keeps Garth's own tuned values.
     func fetchRecommendations() {
         guard !EngineService.mock else { return }
-        for m in models where m.kind == .gguf && !m.isBonsai && m.samplingChecked != true && !lookingUp.contains(m.id) {
+        for m in models where m.kind == .gguf && !m.isBonsai && m.samplingLookup != ModelLibrary.lookupVersion && !lookingUp.contains(m.id) {
             guard let repo = m.repo else { continue }
             lookingUp.insert(m.id)
             Task {
@@ -201,9 +203,9 @@ final class ModelLibrary: ObservableObject {
                 lookingUp.remove(m.id)
                 guard var c = models.first(where: { $0.id == m.id }) else { return }
                 switch answer {
-                case .found(let s, let source): c.recommended = s; c.recommendedSource = source; c.samplingChecked = true
+                case .found(let s, let source): c.recommended = s; c.recommendedSource = source; c.samplingLookup = ModelLibrary.lookupVersion
                     engineLog("recommended sampling for \(m.id) from \(source): \(s)")
-                case .none: c.samplingChecked = true; engineLog("no recommended sampling published for \(m.id)")
+                case .none: c.samplingLookup = ModelLibrary.lookupVersion; engineLog("no recommended sampling published for \(m.id)")
                 case .failed: return                                    // offline: asked again at the next scan
                 }
                 update(c)
