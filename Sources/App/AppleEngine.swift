@@ -37,7 +37,10 @@ enum AppleEngine {
         guard unavailableReason() == nil, #available(iOS 26.0, macOS 26.0, *) else { return nil }
         let session = LanguageModelSession(instructions: "You write titles for chat conversations. Reply with the title only: 2 to 5 words, no quotation marks, no ending punctuation.")
         let ask = "Write a title for this conversation.\n\nUser: \(question.prefix(600))\n\nAssistant: \(reply.prefix(600))"
-        guard let out = try? await session.respond(to: ask, options: GenerationOptions(temperature: 0.2, maximumResponseTokens: 24)).content else { return nil }
+        let out: String
+        do { out = try await session.respond(to: ask, options: GenerationOptions(temperature: 0.2, maximumResponseTokens: 24)).content }
+        catch { engineLog("title failed: \((error as NSError).domain) \((error as NSError).code)"); return nil }
+        engineLog("title: \(out)")
         let line = out.split(separator: "\n").first.map(String.init) ?? ""
         let t = line.trimmingCharacters(in: CharacterSet(charactersIn: " \"'“”‘’*#.:")).prefix(48)
         return t.isEmpty ? nil : String(t)

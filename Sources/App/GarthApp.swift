@@ -46,7 +46,7 @@ struct GarthApp: App {
         .onChange(of: phase) { _, p in
             // GPU work is not allowed in the background, so wind generation down cleanly.
             if p == .background { app.stopAll(); Dictation.shared.stop() }
-            if p == .active { EngineService.shared.refreshFiles(); app.prewarm() }
+            if p == .active { EngineService.shared.refreshFiles(); Task { await app.titleDrafts(); app.prewarm() } }
         }
     }
 }

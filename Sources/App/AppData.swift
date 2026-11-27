@@ -143,6 +143,7 @@ final class AppModel: ObservableObject {
         personas = Persona.defaults + (store.load("personas.json", as: [Persona].self) ?? [])
         memories = store.load("memories.json", as: [String].self) ?? []
         chats = store.load("index.json", as: [ConversationMeta].self) ?? []
+        holdLoad = !EngineService.mock && chats.contains { $0.titleIsDraft == true }
         EngineService.shared.refreshFiles()
         Downloader.shared.resume()
         if let u = settings.profilesURL, !u.isEmpty { Task { await library.loadRemoteProfiles(from: u) } }
@@ -218,9 +219,31 @@ final class AppModel: ObservableObject {
 
     func stopAll() { for s in sessions.values { s.stop() }; EngineService.shared.cancel() }
 
+    private var holdLoad = false        // drafts are waiting for a title; set at launch, cleared by titleDrafts
+    private var titlingNow = false
+    private var heldPrewarm: (UUID?, Bool)?
+
+    /// Apple's model cannot run while a large model holds the phone's memory, so chats that still carry
+    /// their first-words title are titled here, while nothing is loaded; loading waits until this is done.
+    func titleDrafts() async {
+        guard !titlingNow else { return }
+        let engine = EngineService.shared
+        if !EngineService.mock, engine.loadedModelID == nil, engine.state != .loading {
+            let drafts = sortedChats.filter { $0.titleIsDraft == true && !$0.preview.isEmpty }.prefix(5)
+            if !drafts.isEmpty {
+                titlingNow = true; holdLoad = true
+                for m in drafts { await session(for: m).retitle() }
+                titlingNow = false
+            }
+        }
+        holdLoad = false
+        if let h = heldPrewarm { heldPrewarm = nil; prewarm(persona: h.0, force: h.1) }
+    }
+
     /// Loads the model and reads the instructions before the user sends anything. `force` is for an empty chat
     /// that is on screen: it replaces whatever earlier conversation the model still holds.
     func prewarm(persona id: UUID? = nil, force: Bool = false) {
+        if holdLoad { heldPrewarm = (id, force || (heldPrewarm?.1 ?? false)); return }
         let p = persona(id ?? settings.defaultPersona)
         let tools = settings.toolsEnabled ? ToolRegistry.specs(settings.tools) : []
         EngineService.shared.prewarm(context: settings.contextSize,

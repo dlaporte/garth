@@ -90,18 +90,20 @@ final class ChatSession: ObservableObject, Identifiable {
     }
 
     /// Replaces the first-words title with a short one written by Apple's on-device model.
-    /// Keeps the draft if that model is unavailable; a title the user typed is never touched.
-    private func retitle() async {
+    /// Keeps the draft if that model is unavailable (it cannot run while a large model is loaded;
+    /// `AppModel.titleDrafts` catches up later). A title the user typed is never touched.
+    @discardableResult
+    func retitle() async -> Bool {
         guard meta.titleIsDraft == true, !temporary, !EngineService.mock,
               let q = messages.first(where: { $0.role == .user })?.content, !q.isEmpty,
               let a = messages.first(where: { $0.role == .assistant && !$0.content.isEmpty })?.content,
               let t = await AppleEngine.title(question: q, reply: a),
-              meta.titleIsDraft == true else { return }
+              meta.titleIsDraft == true, !temporary else { return false }
         meta.title = t
         meta.titleIsDraft = nil
-        guard !temporary else { return }
         app.store.saveConversation(Conversation(meta: meta, messages: messages))
         app.update(meta)
+        return true
     }
 
     private func activeTools(_ model: ModelRef? = nil) -> [ToolSpec] {
