@@ -98,4 +98,3 @@ Other notes:
 - "Canvas" shows HTML or SVG that the model wrote, in a web view with no access to the app's data. It has no network access unless the user has turned the web tools on.
 - A garth://ask?q=… link opens a new chat with the text in the message box; it is not sent automatically.
 - The app requests the increased memory limit entitlement because large models need it.
-- Contact: david@davidlaporte.org
