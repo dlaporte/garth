@@ -1,10 +1,10 @@
-# App Store listing for Garth 1.0
+# App Store listing for Garth AI 1.0
 
 Text to paste into App Store Connect. Screenshots are in `screenshots/` (1320 × 2868, the 6.9-inch iPhone size);
 retake them with `TEST_RUNNER_SHOTS_DIR=<folder> xcodebuild … test -only-testing:GarthUITests/StoreScreenshots`.
 
 ## App information
-- **Name:** Garth
+- **Name:** Garth AI (the name on the Home Screen stays "Garth")
 - **Subtitle (30):** Private AI chat on your iPhone
 - **Bundle ID:** org.davidlaporte.garth
 - **Primary category:** Productivity. **Secondary:** Utilities
