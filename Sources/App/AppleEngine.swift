@@ -25,6 +25,7 @@ enum AppleEngine {
             }
         case .cloud:
             guard #available(iOS 27.0, macOS 27.0, *) else { return "Needs iOS 27." }
+            guard cloudEntitled else { return "This build is not approved for Private Cloud Compute. Apple grants that access per developer account, on request." }
             guard case .unavailable(let why) = PrivateCloudComputeLanguageModel().availability else { return nil }
             switch why {
             case .deviceNotEligible: return "This iPhone does not support Apple Intelligence."
@@ -36,6 +37,13 @@ enum AppleEngine {
         return "Apple Intelligence is not available on this device."
         #endif
     }
+
+    /// Without Apple's managed entitlement the framework stops the app (a fatal error, not a thrown one)
+    /// on the first request, so look for it in the provisioning profile the build was signed with.
+    private static let cloudEntitled: Bool = {
+        guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"), let d = try? Data(contentsOf: url) else { return false }
+        return d.range(of: Data("com.apple.developer.private-cloud-compute".utf8)) != nil
+    }()
 
     /// Context window in tokens (0 if unknown).
     static func contextSize(_ which: Which) async -> Int {

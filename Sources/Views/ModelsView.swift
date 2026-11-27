@@ -165,7 +165,7 @@ struct ModelsView: View {
                 }.disabled(AppleEngine.unavailableReason(.cloud) != nil && !library.cloudEnabled)
                 Button { addServer = true } label: { Label("Add a server…", systemImage: "server.rack").labelStyle(RowLabelStyle()) }
             } header: { Text("Off this iPhone") } footer: {
-                Text("Everything above runs on the iPhone. These options do not: they are off unless you add them, and they are marked with a cloud in the model menu. A server is any computer running an OpenAI-compatible chat service, such as llama-server, Ollama or LM Studio.")
+                Text("Everything above runs on the iPhone. These options do not: they are off unless you add them, and servers are marked with a cloud in the model menu. A server is any computer running an OpenAI-compatible chat service, such as llama-server, Ollama or LM Studio.")
             }
             if engine.memoryMB > 0, engine.state == .ready {
                 Section { LabeledContent("Memory in use", value: "\(engine.memoryMB) MB") }

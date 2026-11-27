@@ -123,6 +123,15 @@ struct ChatView: View {
             return
         }
         if let q = app.pendingAsk { app.pendingAsk = nil; session.send(q) }
+        if let want = ProcessInfo.processInfo.environment["GARTH_SWITCH"]?.lowercased() {   // test hook: after the first reply, switch model and ask again
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))
+                while session.generating { try? await Task.sleep(for: .milliseconds(200)) }
+                guard let m = library.models.first(where: { $0.id.lowercased().contains(want) }) else { return }
+                library.setActive(m.id)
+                session.send("Hi")
+            }
+        }
         if app.pendingVoice { app.pendingVoice = false; showVoice = true }
     }
 
@@ -251,14 +260,14 @@ struct ChatView: View {
         Menu {
             Picker("Model", selection: Binding(get: { library.activeID ?? "" }, set: { library.setActive($0) })) {
                 ForEach(library.installed) { m in
-                    if m.onDevice { Text(m.name).tag(m.id) } else { Label(m.name, systemImage: "cloud").tag(m.id) }   // leaves this iPhone
+                    if m.kind == .server { Label(m.name, systemImage: "cloud").tag(m.id) } else { Text(m.name).tag(m.id) }   // Apple's cloud model says so in its name
                 }
             }
             Divider()
             Button { showSetup = true } label: { Label("Models…", systemImage: "square.stack.3d.up") }
         } label: {
             HStack(spacing: 4) {
-                if library.active?.onDevice == false { Image(systemName: "cloud").font(.caption).foregroundStyle(.secondary).accessibilityLabel("Off this iPhone") }
+                if library.active?.kind == .server { Image(systemName: "cloud").font(.caption).foregroundStyle(.secondary).accessibilityLabel("Off this iPhone") }
                 Text(library.active?.name ?? "No model").font(.headline).lineLimit(1)
                 Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
             }.foregroundStyle(.primary)
