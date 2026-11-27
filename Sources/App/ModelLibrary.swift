@@ -167,6 +167,8 @@ final class ModelLibrary: ObservableObject {
 
     /// Remembers what is known about a file that is about to be downloaded.
     func expect(_ m: ModelRef) { if let f = m.file { pending[f] = m; save() } }
+    /// The download did not arrive.
+    func forget(_ file: String) { if pending.removeValue(forKey: file) != nil { save() } }
 
     func profile(for m: ModelRef) -> ModelProfile? { ModelProfile.find(profiles, for: m) }
 
@@ -181,16 +183,24 @@ final class ModelLibrary: ObservableObject {
         return s
     }
 
-    /// Copies a GGUF picked in the Files app into Documents.
-    func importFile(_ src: URL) throws {
-        let scoped = src.startAccessingSecurityScopedResource()
-        defer { if scoped { src.stopAccessingSecurityScopedResource() } }
+    /// Copies a GGUF picked in the Files app into Documents. The copy runs off the main thread and lands under a
+    /// temporary name first, so a failed copy leaves an existing model of the same name alone.
+    func importFile(_ src: URL) async throws {
+        let name = src.lastPathComponent
         guard src.pathExtension.lowercased() == "gguf" else { throw EngineError.loadFailed("that is not a GGUF model file") }
-        let dest = ModelLibrary.url(src.lastPathComponent)
-        if src.standardizedFileURL != dest.standardizedFileURL {
-            try? FileManager.default.removeItem(at: dest)
-            try FileManager.default.copyItem(at: src, to: dest)
-        }
+        guard name != Titler.file, Downloader.shared.progress[name] == nil else { throw EngineError.loadFailed("a file with that name is already in use") }
+        let dest = ModelLibrary.url(name)
+        guard src.standardizedFileURL != dest.standardizedFileURL else { scan(); return }
+        guard !(isReplying() && models.contains { $0.file == name && $0.id == activeID }) else { throw EngineError.loadFailed("wait for the reply to finish before replacing the model in use") }
+        try await Task.detached(priority: .userInitiated) {
+            let scoped = src.startAccessingSecurityScopedResource()
+            defer { if scoped { src.stopAccessingSecurityScopedResource() } }
+            let fm = FileManager.default, part = dest.appendingPathExtension("part")
+            try? fm.removeItem(at: part)
+            do { try fm.copyItem(at: src, to: part) } catch { try? fm.removeItem(at: part); throw error }
+            if fm.fileExists(atPath: dest.path) { _ = try fm.replaceItemAt(dest, withItemAt: part) } else { try fm.moveItem(at: part, to: dest) }
+        }.value
+        if models.contains(where: { $0.file == name && $0.id == EngineService.shared.loadedModelID }) { EngineService.shared.unload() }   // the loaded copy is gone
         scan()
     }
 
@@ -215,7 +225,12 @@ final class ModelLibrary: ObservableObject {
         guard let h = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? h.close() }
         var hasher = SHA256()
-        while let chunk = try? h.read(upToCount: 4 << 20), !chunk.isEmpty { hasher.update(data: chunk) }
+        while true {
+            // a read error is not the end of the file: a hash of half the file would condemn a good download
+            guard let chunk = try? h.read(upToCount: 4 << 20) else { return nil }
+            if chunk.isEmpty { break }
+            hasher.update(data: chunk)
+        }
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 }

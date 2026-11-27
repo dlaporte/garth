@@ -130,10 +130,14 @@ final class GarthUITests: XCTestCase {
         app.navigationBars["Settings"].buttons["Done"].tap()
     }
 
-    func testAskURLOpensNewChatNotTheCurrentOne() {
+    func testAskLinkFillsANewChatWithoutSending() {
         send("First chat")
         XCTAssertTrue(app.buttons["Regenerate"].waitForExistence(timeout: 30))
         app.open(URL(string: "garth://ask?q=Second%20question")!)
+        // a link only fills the message box; the user sends it
+        XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["Regenerate"].exists)
+        app.buttons["Send"].tap()
         XCTAssertTrue(app.navigationBars["Second question"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["Regenerate"].waitForExistence(timeout: 30))
         XCTAssertFalse(app.staticTexts["First chat"].exists)       // the old chat's message is not on this screen

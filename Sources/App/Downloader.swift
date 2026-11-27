@@ -52,9 +52,18 @@ final class Downloader: NSObject, ObservableObject, URLSessionDownloadDelegate {
         t.resume()
     }
 
+    /// A download that did not arrive leaves nothing behind: a file of the same name copied in later is not
+    /// hidden as "still downloading" or checked against this download's checksum.
+    private func forget(_ name: String) {
+        guard !FileManager.default.fileExists(atPath: ChatStore.documents.appendingPathComponent(name).path) else { return }
+        expected[name] = nil
+        Task { @MainActor in ModelLibrary.shared.forget(name) }
+    }
+
     func cancel(_ name: String) {
         session.getAllTasks { tasks in tasks.filter { $0.taskDescription == name }.forEach { $0.cancel() } }
         progress[name] = nil
+        forget(name)
     }
 
     func urlSession(_ s: URLSession, downloadTask t: URLSessionDownloadTask, didWriteData _: Int64, totalBytesWritten w: Int64, totalBytesExpectedToWrite e: Int64) {
@@ -63,7 +72,8 @@ final class Downloader: NSObject, ObservableObject, URLSessionDownloadDelegate {
 
     func urlSession(_ s: URLSession, downloadTask t: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
         guard let n = t.taskDescription else { return }
-        if let http = t.response as? HTTPURLResponse, http.statusCode != 200 {
+        if let http = t.response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {     // a resumed download answers 206
+            forget(n)
             errors[n] = http.statusCode == 401 || http.statusCode == 403 ? "This model needs a Hugging Face account to download (gated)." : "Server answered \(http.statusCode)."
             return
         }
@@ -88,9 +98,14 @@ final class Downloader: NSObject, ObservableObject, URLSessionDownloadDelegate {
             let got = ModelLibrary.sha256(of: dest)
             DispatchQueue.main.async {
                 self.verifying.remove(n)
+                guard let got else {        // could not be read just now: it stays unverified and is checked again at the next launch
+                    engineLog("download: \(n) could not be read to check it")
+                    self.errors[n] = "The download could not be checked yet. It will be checked again when the app next opens."
+                    return
+                }
                 self.expected[n] = nil
                 engineLog("download: \(n) checksum \(got == want ? "verified" : "MISMATCH")")
-                if let got, got != want {
+                if got != want {
                     try? FileManager.default.removeItem(at: dest)
                     self.errors[n] = "The download was damaged (checksum mismatch) and was removed. Try again."
                 }
@@ -102,7 +117,10 @@ final class Downloader: NSObject, ObservableObject, URLSessionDownloadDelegate {
     func urlSession(_ s: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard let n = task.taskDescription else { return }
         progress[n] = nil
-        if let error, (error as NSError).code != NSURLErrorCancelled { errors[n] = error.localizedDescription; engineLog("download: \(n) failed \(error.localizedDescription)") }
+        if let error {
+            forget(n)
+            if (error as NSError).code != NSURLErrorCancelled { errors[n] = error.localizedDescription; engineLog("download: \(n) failed \(error.localizedDescription)") }
+        }
         Task { @MainActor in ModelLibrary.shared.scan(); engineLog("library: " + ModelLibrary.shared.models.map { "\($0.id)\($0.mmproj != nil ? "+vision" : "")" }.joined(separator: ", ")) }
     }
 

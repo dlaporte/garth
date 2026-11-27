@@ -125,6 +125,7 @@ struct ChatView: View {
             return
         }
         if let q = app.pendingAsk { app.pendingAsk = nil; session.send(q) }
+        if let q = app.pendingDraft { app.pendingDraft = nil; draft = q }
         if let want = ProcessInfo.processInfo.environment["GARTH_SWITCH"]?.lowercased() {   // test hook: after the first reply, switch model and ask again
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(1))

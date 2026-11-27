@@ -39,8 +39,9 @@ struct GarthApp: App {
             RootView()
                 .environmentObject(app)
                 .onOpenURL { url in
-                    // garth://ask?q=...
-                    if let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "q" })?.value, !q.isEmpty { app.pendingAsk = q }
+                    // garth://ask?q=... puts the question in the message box. It is not sent: any web page or QR code
+                    // can open this link, and a sent question runs with the user's tools switched on.
+                    if url.host == "ask", let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "q" })?.value, !q.isEmpty { app.pendingDraft = q }
                 }
         }
         .onChange(of: phase) { _, p in

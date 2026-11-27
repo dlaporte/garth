@@ -49,6 +49,9 @@ struct Message: Codable, Identifiable, Equatable {
     var stats: GenStats?
     var date = Date()
     var failed = false
+
+    /// Every image file this message refers to: attached pictures and ones a tool produced.
+    var imageRefs: [UUID] { attachments.filter { $0.kind == .image }.map(\.id) + imageIDs }
 }
 
 struct ToolParam: Codable {

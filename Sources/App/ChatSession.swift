@@ -62,16 +62,22 @@ final class ChatSession: ObservableObject, Identifiable {
            messages[(i + 1)...].contains(where: { $0.role == .tool }) {
             messages.removeLast()
         } else {
-            messages.removeSubrange((i + 1)...)
+            discard(after: i)
         }
         run(speak: false)
     }
 
     func editLast(_ text: String) {
         guard !generating, let i = messages.lastIndex(where: { $0.role == .user }) else { return }
-        messages.removeSubrange((i + 1)...)
+        discard(after: i)
         messages[i].content = text
         run(speak: false)
+    }
+
+    /// Drops everything after message `i`, with the images those messages produced.
+    private func discard(after i: Int) {
+        app.store.deleteImages(of: Array(messages[(i + 1)...]))
+        messages.removeSubrange((i + 1)...)
     }
 
     private func run(speak: Bool) {

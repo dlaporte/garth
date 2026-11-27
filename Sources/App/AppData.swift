@@ -90,15 +90,22 @@ final class ChatStore {
     }
 
     func loadConversation(_ id: UUID) -> Conversation? { load("chats/\(id.uuidString).json", as: Conversation.self) }
+
+    /// A chat file that exists but cannot be read is set aside, so saving the chat again does not destroy it.
+    /// Returns true if that happened.
+    func setAsideIfUnreadable(_ id: UUID) -> Bool {
+        let url = chatsDir.appendingPathComponent("\(id.uuidString).json")
+        guard FileManager.default.fileExists(atPath: url.path), loadConversation(id) == nil else { return false }
+        let kept = chatsDir.appendingPathComponent("\(id.uuidString).unreadable.json")
+        try? FileManager.default.removeItem(at: kept)
+        try? FileManager.default.moveItem(at: url, to: kept)
+        engineLog("chat \(id) could not be read; kept as \(kept.lastPathComponent)")
+        return true
+    }
     func saveConversation(_ c: Conversation) { save(c, as: "chats/\(c.meta.id.uuidString).json") }
 
     func deleteConversation(_ id: UUID) {
-        if let c = loadConversation(id) {
-            for m in c.messages {
-                for a in m.attachments where a.kind == .image { deleteImage(a.id) }
-                for i in m.imageIDs { deleteImage(i) }
-            }
-        }
+        if let c = loadConversation(id) { deleteImages(of: c.messages) }
         try? FileManager.default.removeItem(at: chatsDir.appendingPathComponent("\(id.uuidString).json"))
     }
 
@@ -106,6 +113,29 @@ final class ChatStore {
     func saveImage(_ data: Data, id: UUID) { try? data.write(to: imageURL(id), options: .atomic) }
     func imageData(_ id: UUID) -> Data? { try? Data(contentsOf: imageURL(id)) }
     func deleteImage(_ id: UUID) { try? FileManager.default.removeItem(at: imageURL(id)) }
+    func deleteImages(of messages: [Message]) { for id in messages.flatMap(\.imageRefs) { deleteImage(id) } }
+
+    /// Removes image files that no saved chat refers to: left by temporary chats, attachments that were never
+    /// sent, or a crash. Files from the last day are kept, since a chat on screen may not have been saved yet.
+    func sweepImages() {
+        DispatchQueue.global(qos: .utility).async { [chatsDir, imagesDir] in
+            let fm = FileManager.default, dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
+            var used = Set<String>()
+            for f in (try? fm.contentsOfDirectory(at: chatsDir, includingPropertiesForKeys: nil)) ?? [] {
+                // an unreadable chat means we cannot know what it uses: delete nothing
+                guard let d = try? Data(contentsOf: f), let c = try? dec.decode(Conversation.self, from: d) else { return }
+                for id in c.messages.flatMap(\.imageRefs) { used.insert(id.uuidString) }
+            }
+            let cutoff = Date().addingTimeInterval(-86400)
+            var removed = 0
+            for f in (try? fm.contentsOfDirectory(at: imagesDir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+            where !used.contains(f.deletingPathExtension().lastPathComponent) {
+                let changed = (try? f.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date()
+                if changed < cutoff { try? fm.removeItem(at: f); removed += 1 }
+            }
+            if removed > 0 { engineLog("images: removed \(removed) that no chat uses") }
+        }
+    }
 
     /// Keeps the newest few system-prompt caches (each is ~170 MB).
     func pruneCache(keep: Int = 3) {
@@ -129,9 +159,13 @@ final class AppModel: ObservableObject {
     @Published var settings: AppSettings { didSet { if settings != oldValue { store.save(settings, as: "settings.json") } } }
     @Published var personas: [Persona] { didSet { store.save(personas.filter { !$0.builtIn }, as: "personas.json") } }
     @Published var memories: [String] { didSet { store.save(memories, as: "memories.json") } }
-    @Published var chats: [ConversationMeta] { didSet { store.save(chats, as: "index.json") } }
+    @Published var chats: [ConversationMeta] { didSet { saveIndex() } }
+    /// Chats that are never written to disk.
+    private var temporary: Set<UUID> = []
+    private func saveIndex() { store.save(chats.filter { !temporary.contains($0.id) }, as: "index.json") }
     /// A request from a Shortcut, quick action or URL waiting to be picked up by the UI.
-    @Published var pendingAsk: String?
+    @Published var pendingAsk: String?         // a question to send in a new chat (Siri, Shortcuts)
+    @Published var pendingDraft: String?       // a question to put in a new chat's message box (a link: the user decides whether to send)
     @Published var pendingVoice = false
 
     private var sessions: [UUID: ChatSession] = [:]
@@ -168,6 +202,8 @@ final class AppModel: ObservableObject {
             for c in chats { store.deleteConversation(c.id) }
             chats = []; settings = AppSettings(); memories = []; personas = Persona.defaults
         }
+        saveIndex()                 // property observers do not run inside init
+        store.sweepImages()
     }
 
     func persona(_ id: UUID) -> Persona { personas.first { $0.id == id } ?? Persona.defaults[0] }
@@ -176,10 +212,11 @@ final class AppModel: ObservableObject {
         chats.sorted { ($0.pinned ? 1 : 0, $0.updated) > ($1.pinned ? 1 : 0, $1.updated) }
     }
 
-    func newChat(persona: UUID? = nil) -> ConversationMeta {
+    func newChat(persona: UUID? = nil, temporary isTemporary: Bool = false) -> ConversationMeta {
         let m = ConversationMeta(personaID: persona ?? settings.defaultPersona)
+        if isTemporary { temporary.insert(m.id) }
         chats.append(m)
-        store.saveConversation(Conversation(meta: m))
+        if isTemporary { session(for: m).temporary = true } else { store.saveConversation(Conversation(meta: m)) }
         return m
     }
 
@@ -187,8 +224,10 @@ final class AppModel: ObservableObject {
 
     func session(for meta: ConversationMeta) -> ChatSession {
         if let s = sessions[meta.id] { return s }
-        let conv = store.loadConversation(meta.id) ?? Conversation(meta: meta)
+        let unreadable = !temporary.contains(meta.id) && store.setAsideIfUnreadable(meta.id)
+        let conv = (temporary.contains(meta.id) ? nil : store.loadConversation(meta.id)) ?? Conversation(meta: meta)
         let s = ChatSession(app: self, conversation: conv)
+        if unreadable { s.error = "This chat's saved file could not be read, so it opens empty. The file was kept." }
         sessions[meta.id] = s
         return s
     }
@@ -207,14 +246,18 @@ final class AppModel: ObservableObject {
     }
 
     func delete(_ meta: ConversationMeta) {
-        sessions[meta.id]?.stop()
+        if let s = sessions[meta.id] { s.stop(); store.deleteImages(of: s.messages) }      // also what was never saved
         sessions[meta.id] = nil
+        temporary.remove(meta.id)
         chats.removeAll { $0.id == meta.id }
         store.deleteConversation(meta.id)
     }
 
+    /// Clears out chats nobody can get back to: ones with no messages, and temporary ones that were left.
     func deleteEmptyChats(except keep: UUID? = nil) {
-        for c in chats where c.preview.isEmpty && c.id != keep && sessions[c.id]?.messages.isEmpty != false { delete(c) }
+        for c in chats where c.id != keep && sessions[c.id]?.generating != true {
+            if temporary.contains(c.id) || (c.preview.isEmpty && sessions[c.id]?.messages.isEmpty != false) { delete(c) }
+        }
     }
 
     func stopAll() { for s in sessions.values { s.stop() }; EngineService.shared.cancelWarm() }

@@ -84,7 +84,7 @@ struct ModelsView: View {
             .alert("Models", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) { Button("OK") {} } message: { Text(notice ?? "") }
             .fileImporter(isPresented: $importing, allowedContentTypes: [UTType(filenameExtension: "gguf") ?? .data, .data]) { r in
                 guard case .success(let url) = r else { return }
-                do { try library.importFile(url) } catch { notice = "\(error)" }
+                Task { do { try await library.importFile(url) } catch { notice = "\(error)" } }
             }
             .sheet(item: $options) { m in ModelOptionsView(id: m.id) }
             .onAppear { dl.resume(); library.scan(); if library.models.isEmpty && dl.progress.isEmpty { tab = 1 } }

@@ -33,7 +33,7 @@ struct RootView: View {
                     .accessibilityHidden(true)
 
                 Sidebar(current: current?.id, select: { open($0) }, newChat: { open(app.newChat(persona: $0)) },
-                        newTemporary: { let m = app.newChat(); app.session(for: m).temporary = true; open(m) })
+                        newTemporary: { open(app.newChat(temporary: true)) })
                     .frame(width: width)
                     .background(Color(.secondarySystemBackground).ignoresSafeArea())   // lifts the drawer off the chat screen's black
                     .offset(x: -width * (1 - shown))
@@ -46,6 +46,7 @@ struct RootView: View {
         .onAppear { if current == nil { let m = app.newChat(); current = m; app.deleteEmptyChats(except: m.id) } }
         .onReceive(NotificationCenter.default.publisher(for: .garthNewChat)) { _ in open(app.newChat()) }
         .onChange(of: app.pendingAsk) { _, q in if q != nil { open(app.newChat()) } }
+        .onChange(of: app.pendingDraft) { _, q in if q != nil { open(app.newChat()) } }
         .onChange(of: app.chats.map(\.id)) { _, ids in
             if let c = current, !ids.contains(c.id) { current = app.newChat(); app.deleteEmptyChats(except: current?.id) }
         }
