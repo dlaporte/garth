@@ -1,6 +1,11 @@
 # App Store listing for Garth AI 1.0
 
-Text to paste into App Store Connect. Screenshots are in `screenshots/` (1320 × 2868, the 6.9-inch iPhone size);
+Text to paste into App Store Connect. Screenshots come in three sizes, one folder per App Store Connect slot:
+- `screenshots-medium/` 1206 × 2622: "iPhone with Dynamic Island (medium display)", the slot Apple requires
+- `screenshots/` 1320 × 2868: "iPhone with Dynamic Island (large display)"
+- `screenshots-6.5/` 1284 × 2778: "iPhone with Face ID (large display)"
+
+The other two are resized from the large set;
 retake them with `TEST_RUNNER_SHOTS_DIR=<folder> xcodebuild … test -only-testing:GarthUITests/StoreScreenshots`.
 
 ## App information
