@@ -53,6 +53,7 @@ struct RootView: View {
 
     private func open(_ meta: ConversationMeta) {
         current = meta
+        if !app.anyGenerating { app.library.restore(id: meta.modelID, name: meta.modelName) }   // switching would unload the model mid-reply
         app.deleteEmptyChats(except: meta.id)
         setDrawer(false)
     }

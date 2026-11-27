@@ -99,7 +99,7 @@ final class ChatSession: ObservableObject, Identifiable {
         let system = app.systemPrompt(for: persona)
         let tools = model.supportsTools ? activeTools(model) : []
         let sampling = app.library.sampling(settings.sampling, for: model)
-        meta.modelName = model.name
+        meta.modelName = model.name; meta.modelID = model.id
         speakStream = speak
         Speaker.shared.muted = false
         if speak { Speaker.shared.beginStream(settings: settings) }

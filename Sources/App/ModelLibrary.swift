@@ -111,6 +111,16 @@ final class ModelLibrary: ObservableObject {
         if notify { EngineService.shared.refreshFiles() }
     }
 
+    /// The model used when nothing else decides: Bonsai if it is installed, otherwise the first model.
+    var defaultID: String? { (models.first { $0.kind == .gguf && $0.format == .bonsai } ?? models.first)?.id }
+
+    /// Reopening a chat brings back the model that last answered in it; the default if that model is gone.
+    func restore(id: String?, name: String?) {
+        guard id != nil || name != nil else { return }      // a chat with no replies yet keeps the current model
+        let m = models.first { $0.id == id } ?? models.first { $0.name == name }    // chats saved before ids were recorded have only the name
+        if let target = m?.id ?? defaultID { setActive(target) }
+    }
+
     func setActive(_ id: String) {
         guard id != activeID, models.contains(where: { $0.id == id }) else { return }
         activeID = id

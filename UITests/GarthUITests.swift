@@ -71,6 +71,23 @@ final class GarthUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Voice mode"].waitForExistence(timeout: 5))
     }
 
+    func testChatReopensWithItsModel() {
+        send("Bonsai chat")                                        // answered by the first model
+        XCTAssertTrue(app.buttons["Regenerate"].waitForExistence(timeout: 30))
+        app.buttons["Chats"].tap()
+        app.buttons["DrawerNewChat"].tap()
+        app.buttons["ModelSwitcher"].tap()
+        app.buttons["Gemma 3 1B"].tap()
+        send("Gemma chat")
+        XCTAssertTrue(app.buttons["Regenerate"].waitForExistence(timeout: 30))
+        app.buttons["Chats"].tap()
+        app.collectionViews["ChatList"].buttons["Bonsai chat"].tap()
+        XCTAssertTrue(app.buttons["ModelSwitcher"].label.contains("Bonsai 2.5 27B"))
+        app.buttons["Chats"].tap()
+        app.collectionViews["ChatList"].buttons["Gemma chat"].tap()
+        XCTAssertTrue(app.buttons["ModelSwitcher"].label.contains("Gemma 3 1B"))
+    }
+
     func testModelsPageAndSwitcher() {
         XCTAssertTrue(app.buttons["ModelSwitcher"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["ModelSwitcher"].label.contains("Bonsai 2.5 27B"))

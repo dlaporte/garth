@@ -46,6 +46,7 @@ struct ConversationMeta: Codable, Identifiable, Equatable, Hashable {
     var pinned = false
     var preview = ""
     var modelName: String?          // the model that last answered in this chat
+    var modelID: String?
 }
 
 struct Conversation: Codable {
@@ -179,6 +180,8 @@ final class AppModel: ObservableObject {
         store.saveConversation(Conversation(meta: m))
         return m
     }
+
+    var anyGenerating: Bool { sessions.values.contains { $0.generating } }
 
     func session(for meta: ConversationMeta) -> ChatSession {
         if let s = sessions[meta.id] { return s }
