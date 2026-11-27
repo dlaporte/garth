@@ -130,7 +130,8 @@ final class EngineService: ObservableObject {
                 self.loadedModelID = m.id
                 self.state = .ready
                 self.memoryMB = footprintMB()
-                var rec = m
+                // start from the record as it is now: it may have changed while the model loaded
+                var rec = self.library.models.first { $0.id == m.id } ?? m
                 rec.measuredMB = self.memoryMB
                 rec.trainedContext = trained > 0 ? trained : m.trainedContext
                 rec.architecture = arch ?? m.architecture
