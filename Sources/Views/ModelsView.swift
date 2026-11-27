@@ -10,7 +10,7 @@ enum Device {
         if gpu < 1 << 30 { gpu = Int64(ProcessInfo.processInfo.physicalMemory) * 2 / 3 }      // the simulator reports nothing useful
         var b = DeviceBudget(gpuBytes: gpu)
         // speeds measured on this phone beat the built-in guess
-        let measured = ModelLibrary.shared.installed.compactMap { m -> Double? in
+        let measured = ModelLibrary.shared.models.compactMap { m -> Double? in
             guard m.kind == .gguf, m.bytes > 0, let t = m.measuredTPS else { return nil }
             return t * Double(m.bytes) / 1_000_000_000
         }.sorted()
@@ -87,16 +87,16 @@ struct ModelsView: View {
                 do { try library.importFile(url) } catch { notice = "\(error)" }
             }
             .sheet(item: $options) { m in ModelOptionsView(id: m.id) }
-            .onAppear { dl.resume(); library.scan(); if library.installed.isEmpty && dl.progress.isEmpty { tab = 1 } }
+            .onAppear { dl.resume(); library.scan(); if library.models.isEmpty && dl.progress.isEmpty { tab = 1 } }
         }
         .tint(Theme.accent)
     }
 
     private var installed: some View {
         List {
-            if !library.installed.isEmpty {
+            if !library.models.isEmpty {
                 Section {
-                    ForEach(library.installed) { m in
+                    ForEach(library.models) { m in
                         Button { library.setActive(m.id) } label: {
                             HStack(spacing: 12) {
                                 VStack(alignment: .leading, spacing: 3) {
@@ -171,7 +171,7 @@ struct ModelOptionsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                if let m = library.installed.first(where: { $0.id == id }) {
+                if let m = library.models.first(where: { $0.id == id }) {
                     let bonsai = m.kind == .gguf && m.format == .bonsai
                     if m.supportsTools && !bonsai {
                         Section {
@@ -206,7 +206,7 @@ struct ModelOptionsView: View {
                     .font(.footnote)
                 }
             }
-            .navigationTitle(library.installed.first { $0.id == id }?.name ?? "Model").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(library.models.first { $0.id == id }?.name ?? "Model").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
         }
         .tint(Theme.accent)
@@ -448,7 +448,7 @@ struct RepoView: View {
                     Button("Cancel") { dl.cancel(file); dl.cancel(ModelLibrary.projectorName(for: file)) }.font(.footnote).buttonStyle(.borderless)
                 } else if dl.verifying.contains(file) {
                     ProgressView().controlSize(.small)
-                } else if library.installed.contains(where: { $0.file == file }) {
+                } else if library.models.contains(where: { $0.file == file }) {
                     Label("Installed", systemImage: "checkmark.circle.fill").font(.footnote).foregroundStyle(Theme.accent)
                 } else {
                     Button("Download") { download(c, repo: repo) }.buttonStyle(.borderedProminent).controlSize(.small).disabled(repo.gated)

@@ -80,7 +80,7 @@ final class EngineService: ObservableObject {
         if let t = loadTask { _ = try? await t.value }
         guard let m = library.active else { state = .missingModel; throw EngineError.loadFailed("no model is installed yet") }
         guard m.kind == .gguf else {            // Apple's model needs no local load; give the memory back
-            if loadedModelID != nil { unload() }
+            if loadedModelID != nil { await release() }      // Apple's model must not start beside a loaded one
             return
         }
         let context = self.context(for: m, wanted: wanted)
@@ -96,7 +96,8 @@ final class EngineService: ObservableObject {
         let task = Task { @MainActor [engine, queue] in
             defer { self.loadTask = nil }
             do {
-                let made: ChatTemplate? = try await withCheckedThrowingContinuation { (k: CheckedContinuation<ChatTemplate?, Error>) in
+                // everything read from the engine is read on its queue
+                let (made, trained, arch): (ChatTemplate?, Int, String?) = try await withCheckedThrowingContinuation { (k: CheckedContinuation<(ChatTemplate?, Int, String?), Error>) in
                     queue.async {
                         do {
                             engine.cacheDirectory = cache
@@ -113,7 +114,7 @@ final class EngineService: ObservableObject {
                                 }
                                 t = made
                             }
-                            k.resume(returning: t)
+                            k.resume(returning: (t, engine.trainedContext, engine.meta("general.architecture")))
                         } catch { k.resume(throwing: error) }
                     }
                 }
@@ -124,8 +125,8 @@ final class EngineService: ObservableObject {
                 self.memoryMB = footprintMB()
                 var rec = m
                 rec.measuredMB = self.memoryMB
-                rec.trainedContext = engine.trainedContext > 0 ? engine.trainedContext : m.trainedContext
-                rec.architecture = engine.meta("general.architecture") ?? m.architecture
+                rec.trainedContext = trained > 0 ? trained : m.trainedContext
+                rec.architecture = arch ?? m.architecture
                 if let made {
                     let p = self.library.profile(for: m)
                     rec.supportsTools = p?.tools ?? made.supportsTools
@@ -143,42 +144,38 @@ final class EngineService: ObservableObject {
 
     /// One turn for a model that uses its own chat template.
     func generate(system: String, messages: [Message], images: [Data], tools: [ToolSpec], thinking: Bool, stops: [String], params: SamplingParams,
+                  cancel: CancelToken,
                   onProgress: @escaping @Sendable (Double) -> Void,
                   onPiece: @escaping @Sendable (String) -> Void) async throws -> GenStats {
         guard let template else { throw EngineError.notLoaded }
-        busy = true
-        UIApplication.shared.isIdleTimerDisabled = true
-        defer { busy = false; UIApplication.shared.isIdleTimerDisabled = false; memoryMB = footprintMB() }
-        return try await withCheckedThrowingContinuation { k in
-            queue.async { [engine] in
-                do {
-                    let a = try template.apply(system: system, messages: messages, tools: tools, thinking: thinking)
-                    let s = try engine.generate(prompt: a.prompt, images: images, addSpecial: true, stops: a.stops + stops, params: params, onProgress: onProgress, onPiece: onPiece)
-                    k.resume(returning: s)
-                } catch {
-                    if case EngineError.decodeFailed = error {
-                        engine.unload()
-                        Task { @MainActor in self.didUnload() }
-                    }
-                    k.resume(throwing: error)
-                }
-            }
+        return try await onQueue { engine in
+            let a = try template.apply(system: system, messages: messages, tools: tools, thinking: thinking)
+            return try engine.generate(prompt: a.prompt, images: images, addSpecial: true, stops: a.stops + stops, params: params, cancel: cancel, onProgress: onProgress, onPiece: onPiece)
         }
     }
 
-    func generate(segments: [Segment], genID: UUID, params: SamplingParams,
+    /// One turn in Bonsai's own prompt format.
+    func generate(segments: [Segment], genID: UUID, params: SamplingParams, cancel: CancelToken,
                   onProgress: @escaping @Sendable (Double) -> Void,
                   onPiece: @escaping @Sendable (String) -> Void) async throws -> GenStats {
+        if EngineService.mock {
+            busy = true; defer { busy = false }
+            return try await mockGenerate(segments: segments, cancel: cancel, onProgress: onProgress, onPiece: onPiece)
+        }
+        return try await onQueue { engine in
+            try engine.generate(segments: segments, genID: genID, params: params, cancel: cancel, onProgress: onProgress, onPiece: onPiece)
+        }
+    }
+
+    /// Runs one generation on the engine queue, keeping the screen awake while it lasts.
+    private func onQueue(_ work: @escaping @Sendable (LlamaEngine) throws -> GenStats) async throws -> GenStats {
         busy = true
+        let idle = UIApplication.shared.isIdleTimerDisabled
         UIApplication.shared.isIdleTimerDisabled = true
-        defer { busy = false; UIApplication.shared.isIdleTimerDisabled = false; memoryMB = footprintMB(); ChatStore.shared.pruneCache() }
-        if EngineService.mock { return try await mockGenerate(segments: segments, onProgress: onProgress, onPiece: onPiece) }
+        defer { busy = false; UIApplication.shared.isIdleTimerDisabled = idle; memoryMB = footprintMB(); ChatStore.shared.pruneCache() }
         return try await withCheckedThrowingContinuation { k in
             queue.async { [engine] in
-                do {
-                    let s = try engine.generate(segments: segments, genID: genID, params: params, onProgress: onProgress, onPiece: onPiece)
-                    k.resume(returning: s)
-                } catch {
+                do { k.resume(returning: try work(engine)) } catch {
                     // A failed GPU pass leaves the backend unusable; drop the model so the next message reloads it.
                     if case EngineError.decodeFailed = error {
                         engine.unload()
@@ -194,8 +191,10 @@ final class EngineService: ObservableObject {
     func prewarm(context: Int, system: Segment?, force: Bool = false) {
         guard !EngineService.mock, !suspended, let m = library.active, m.kind == .gguf else { return }
         Task {
-            guard (try? await ensureLoaded(context: context)) != nil, m.format == .bonsai, let system, !busy else { return }
-            queue.async { [engine] in try? engine.warm(system, force: force) }
+            // the active model may have changed while this one loaded
+            guard (try? await ensureLoaded(context: context)) != nil, loadedModelID == m.id, m.format == .bonsai, let system, !busy else { return }
+            let token = CancelToken(); warmToken = token
+            queue.async { [engine] in try? engine.warm(system, force: force, cancel: token) }
         }
     }
 
@@ -206,6 +205,12 @@ final class EngineService: ObservableObject {
     func suspend() async {
         guard !EngineService.mock else { return }
         suspended = true
+        await release()
+    }
+
+    /// Unloads and returns once the memory is actually free.
+    private func release() async {
+        guard !EngineService.mock else { return }
         await withCheckedContinuation { (k: CheckedContinuation<Void, Never>) in queue.async { [engine] in engine.unload(); k.resume() } }
         didUnload()
     }
@@ -217,7 +222,9 @@ final class EngineService: ObservableObject {
 
     func resume() { suspended = false }
 
-    func cancel() { engine.cancelFlag = true; mockCancelled = true }
+    private var warmToken = CancelToken()
+    /// Stops a system prompt being read ahead of time (the app is leaving the foreground).
+    func cancelWarm() { warmToken.cancel() }
 
     func unload() {
         guard !EngineService.mock else { return }
@@ -227,9 +234,7 @@ final class EngineService: ObservableObject {
 
     // MARK: mock (simulator / screenshots)
 
-    private var mockCancelled = false
-    private func mockGenerate(segments: [Segment], onProgress: @escaping (Double) -> Void, onPiece: @escaping (String) -> Void) async throws -> GenStats {
-        mockCancelled = false
+    private func mockGenerate(segments: [Segment], cancel: CancelToken, onProgress: @escaping (Double) -> Void, onPiece: @escaping (String) -> Void) async throws -> GenStats {
         // test hook: pretend the context holds only this many characters of conversation (the system prompt is not counted)
         if let cap = ProcessInfo.processInfo.environment["GARTH_MOCK_CTX"].flatMap({ Int($0) }),
            segments.filter({ !$0.isSystem }).reduce(0, { $0 + $1.text.count }) > cap { throw EngineError.contextOverflow(needed: cap + 1, size: cap) }
@@ -238,10 +243,10 @@ final class EngineService: ObservableObject {
         var reply = thinking ? "The user wants a short demonstration. I'll show formatting.\n</think>\n\n" : ""
         if prompt.contains("remind") && !prompt.contains("<tool_response>") && segments.first?.text.contains("create_reminder") == true {
             reply += "<tool_call>\n<function=create_reminder>\n<parameter=title>\nWater the bonsai\n</parameter>\n</function>\n</tool_call>"
-        } else if prompt.lowercased().contains("html") {
-            reply += "Here is a tiny page:\n\n```html\n<!doctype html>\n<html><body style=\"font-family:-apple-system;padding:2rem\">\n<h1>Tip calculator</h1>\n<input id=\"b\" type=\"number\" value=\"40\"> <button onclick=\"o.textContent='Tip: $'+(b.value*0.2).toFixed(2)\">20%</button>\n<p id=\"o\"></p>\n</body></html>\n```\n\nTap **Preview** to try it."
         } else if prompt.lowercased().contains("long html") {
             reply += "Here is the page:\n\n```html\n<!doctype html>\n<html>\n<head>\n  <style>\n" + (1...30).map { "    .row\($0) { display: flex; gap: \($0)px; padding: 4px; }" }.joined(separator: "\n") + "\n  </style>\n</head>\n<body>\n" + (1...30).map { "  <div class=\"row\($0)\"><label>Field \($0)</label><input id=\"f\($0)\" type=\"number\" value=\"\($0)\"></div>" }.joined(separator: "\n") + "\n</body>\n</html>\n```\n\nTap **Preview** to try it."
+        } else if prompt.lowercased().contains("html") {
+            reply += "Here is a tiny page:\n\n```html\n<!doctype html>\n<html><body style=\"font-family:-apple-system;padding:2rem\">\n<h1>Tip calculator</h1>\n<input id=\"b\" type=\"number\" value=\"40\"> <button onclick=\"o.textContent='Tip: $'+(b.value*0.2).toFixed(2)\">20%</button>\n<p id=\"o\"></p>\n</body></html>\n```\n\nTap **Preview** to try it."
         } else if prompt.lowercased().contains("essay") {
             reply += (1...24).map { "Paragraph \($0). A bonsai is shaped slowly, with **patient** pruning and wiring over many seasons, and a small model is shaped much the same way." }.joined(separator: "\n\n")
         } else {
@@ -251,13 +256,13 @@ final class EngineService: ObservableObject {
         var n = 0
         var chunk = ""
         for ch in reply {
-            if mockCancelled { break }
+            if cancel.isCancelled { break }
             chunk.append(ch)
             if chunk.count >= 4 { onPiece(chunk); chunk = ""; n += 1; try await Task.sleep(nanoseconds: 15_000_000) }
         }
         if !chunk.isEmpty { onPiece(chunk) }
         var s = GenStats(); s.tokens = n; s.seconds = Double(n) / 10.5; s.contextUsed = 420; s.contextSize = 8192; s.promptTokens = 400
-        s.stop = mockCancelled ? "cancelled" : "eos"
+        s.stop = cancel.isCancelled ? "cancelled" : "eos"
         return s
     }
 }

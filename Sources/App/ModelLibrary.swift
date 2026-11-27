@@ -29,7 +29,6 @@ final class ModelLibrary: ObservableObject {
     private(set) var profiles: [ModelProfile] = ModelLibrary.builtInProfiles
 
     var active: ModelRef? { models.first { $0.id == activeID } }
-    var installed: [ModelRef] { models }
 
     init() {
         if EngineService.mock {
@@ -121,8 +120,11 @@ final class ModelLibrary: ObservableObject {
         if let target = m?.id ?? defaultID { setActive(target) }
     }
 
+    /// Set by the app: true while any chat is writing a reply. Changing or removing the model then would pull it out from under that reply.
+    var isReplying: () -> Bool = { false }
+
     func setActive(_ id: String) {
-        guard id != activeID, models.contains(where: { $0.id == id }) else { return }
+        guard id != activeID, !isReplying(), models.contains(where: { $0.id == id }) else { return }
         activeID = id
         save()
         EngineService.shared.modelChanged()
@@ -134,15 +136,9 @@ final class ModelLibrary: ObservableObject {
         save()
     }
 
-    func add(_ m: ModelRef) {
-        if let i = models.firstIndex(where: { $0.id == m.id }) { models[i] = m } else { models.append(m) }
-        if activeID == nil { activeID = m.id }
-        save()
-        EngineService.shared.refreshFiles()
-    }
-
     func delete(_ m: ModelRef) {
         let wasActive = m.id == activeID
+        guard !(wasActive && isReplying()) else { return }
         if wasActive { EngineService.shared.unload() }
         let shared = models.filter { $0.id != m.id }.compactMap(\.mmproj)
         for f in [m.file, m.mmproj].compactMap({ $0 }) where m.kind == .gguf && !shared.contains(f) {

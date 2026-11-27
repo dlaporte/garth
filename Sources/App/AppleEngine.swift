@@ -35,7 +35,7 @@ enum AppleEngine {
     static func respond(system: String, history: [Message], prompt: Message, images: [Data], tools: [ToolSpec],
                         params: SamplingParams,
                         runTool: @escaping @Sendable (ToolCall) async -> String,
-                        onText: @escaping @Sendable (String) -> Void) async throws -> GenStats {
+                        onText: @escaping @Sendable (String) -> Void) async throws -> (stats: GenStats, text: String) {
         if let why = unavailableReason() { throw EngineError.loadFailed(why) }
         #if canImport(FoundationModels)
         if #available(iOS 26.0, macOS 26.0, *) {
@@ -189,7 +189,7 @@ extension AppleEngine {
     fileprivate static func run(system: String, history: [Message], prompt: Message, images: [Data], tools: [ToolSpec],
                                 params: SamplingParams,
                                 runTool: @escaping @Sendable (ToolCall) async -> String,
-                                onText: @escaping @Sendable (String) -> Void) async throws -> GenStats {
+                                onText: @escaping @Sendable (String) -> Void) async throws -> (stats: GenStats, text: String) {
         let state = TurnState()
         let ctx = contextSize()
         let device = SystemLanguageModel.default
@@ -266,7 +266,7 @@ extension AppleEngine {
         } else if #available(iOS 26.4, macOS 26.4, *), let used = try? await device.tokenCount(for: session.transcript) {
             stats.contextUsed = used
         }
-        return stats
+        return (stats, last)
     }
 
     private static func failure(_ error: Error, contextSize: Int) -> EngineError {

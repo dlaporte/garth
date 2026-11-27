@@ -103,7 +103,7 @@ final class Downloader: NSObject, ObservableObject, URLSessionDownloadDelegate {
         guard let n = task.taskDescription else { return }
         progress[n] = nil
         if let error, (error as NSError).code != NSURLErrorCancelled { errors[n] = error.localizedDescription; engineLog("download: \(n) failed \(error.localizedDescription)") }
-        Task { @MainActor in ModelLibrary.shared.scan(); engineLog("library: " + ModelLibrary.shared.installed.map { "\($0.id)\($0.mmproj != nil ? "+vision" : "")" }.joined(separator: ", ")) }
+        Task { @MainActor in ModelLibrary.shared.scan(); engineLog("library: " + ModelLibrary.shared.models.map { "\($0.id)\($0.mmproj != nil ? "+vision" : "")" }.joined(separator: ", ")) }
     }
 
     func urlSessionDidFinishEvents(forBackgroundURLSession s: URLSession) { backgroundCompletion?(); backgroundCompletion = nil }

@@ -261,7 +261,7 @@ struct ChatView: View {
     private var modelSwitcher: some View {
         Menu {
             Picker("Model", selection: Binding(get: { library.activeID ?? "" }, set: { library.setActive($0) })) {
-                ForEach(library.installed) { m in
+                ForEach(library.models) { m in
                     Text(m.name).tag(m.id)
                 }
             }
@@ -274,7 +274,7 @@ struct ChatView: View {
             }.foregroundStyle(.primary)
         }
         .tint(.primary)
-        .disabled(session.generating)
+        .disabled(app.anyGenerating)        // any reply, not just this chat's: switching unloads the model
         .accessibilityIdentifier("ModelSwitcher")
     }
 

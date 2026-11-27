@@ -15,7 +15,7 @@ final class ChatSession: ObservableObject, Identifiable {
     @Published var temporary = false       // not written to disk
 
     @Published private var windowStart = 0  // first message still inside the context window
-    private var task: Task<Void, Never>?
+    private var cancel = CancelToken()      // this turn's stop request
     let engine = EngineService.shared
 
     nonisolated var id: UUID { conversationID }
@@ -33,12 +33,11 @@ final class ChatSession: ObservableObject, Identifiable {
     func save() {
         meta.updated = Date()
         if let last = messages.last(where: { !$0.content.isEmpty }) { meta.preview = String(last.content.prefix(120)) }
-        guard !temporary else { return }
-        app.store.saveConversation(Conversation(meta: meta, messages: messages))
-        app.update(meta)
+        saveQuietly()
     }
 
-    func stop() { engine.cancel(); appleWork?.cancel() }
+    /// Stops this chat's reply, wherever it is: loading, reading, writing or running a tool. Other chats are untouched.
+    func stop() { cancel.cancel(); appleWork?.cancel() }
 
     // MARK: sending
 
@@ -78,14 +77,20 @@ final class ChatSession: ObservableObject, Identifiable {
     private func run(speak: Bool) {
         generating = true
         error = nil
-        task = Task { [weak self] in
+        cancel = CancelToken()
+        Task { [weak self] in
             guard let self else { return }
-            let bg = UIApplication.shared.beginBackgroundTask { [weak self] in self?.stop() }
+            // Ends itself if iOS calls time, so the app is not killed for holding it.
+            var bg = UIBackgroundTaskIdentifier.invalid
+            let end = { if bg != .invalid { UIApplication.shared.endBackgroundTask(bg); bg = .invalid } }
+            bg = UIApplication.shared.beginBackgroundTask { [weak self] in self?.stop(); end() }
             await self.assistantLoop(speak: speak)
+            // a stopped or failed turn leaves no empty reply behind
+            if let last = self.messages.last, last.role == .assistant, last.content.isEmpty, last.toolCalls.isEmpty { self.messages.removeLast() }
             self.generating = false; self.phase = ""; self.progress = nil; self.streamingID = nil
             self.save()
+            end()
             await self.retitle()
-            UIApplication.shared.endBackgroundTask(bg)
         }
     }
 
@@ -116,17 +121,12 @@ final class ChatSession: ObservableObject, Identifiable {
         app.update(meta)
     }
 
-    private func activeTools(_ model: ModelRef? = nil) -> [ToolSpec] {
-        guard app.settings.toolsEnabled else { return [] }
-        return ToolRegistry.specs(model?.toggles(app.settings.tools) ?? app.settings.tools)
-    }
-
     private func assistantLoop(speak: Bool) async {
         let settings = app.settings
         guard let model = app.library.active else { fail("No model is installed yet. Add one from Models."); return }
         let think = model.supportsThinking ? settings.think : .off
         let system = app.systemPrompt(for: persona)
-        let tools = model.supportsTools ? activeTools(model) : []
+        let tools = app.tools(for: model)
         let sampling = app.library.sampling(settings.sampling, for: model)
         meta.modelName = model.name; meta.modelID = model.id
         speakStream = speak
@@ -136,12 +136,16 @@ final class ChatSession: ObservableObject, Identifiable {
         do {
             phase = "Loading model…"
             try await engine.ensureLoaded(context: settings.contextSize)
+            if cancel.isCancelled { return }
             if model.kind == .apple {
                 try await appleTurn(model, system: system, tools: tools, params: sampling, speak: speak)
                 return
             }
             for step in 0..<6 {
-                if step > 0 { phase = "Loading model…"; try await engine.ensureLoaded(context: settings.contextSize) }   // a tool may have unloaded it
+                if step > 0 {       // a tool may have unloaded the model
+                    phase = "Loading model…"; try await engine.ensureLoaded(context: settings.contextSize)
+                    if cancel.isCancelled { return }
+                }
                 let reply = Message(role: .assistant)
                 spokenLen = 0
                 messages.append(reply)
@@ -156,8 +160,15 @@ final class ChatSession: ObservableObject, Identifiable {
                 if !messages[idx].content.isEmpty { engineLog("reply: " + messages[idx].content.replacingOccurrences(of: "\n", with: "\\n").prefix(400)) }
                 streamingID = nil
                 let calls = messages[idx].toolCalls
-                if calls.isEmpty || stats.stop == "cancelled" || step == 5 {
-                    if messages[idx].content.isEmpty && calls.isEmpty && stats.stop == "length" {
+                // Calls that will not be run are dropped: a call with no result would confuse every later turn.
+                // A reply cut off by the length or context limit may hold half a call, which must never run.
+                let cut = stats.stop == "cancelled" || stats.stop == "length" || stats.stop == "context"
+                if !calls.isEmpty, cut || step == 5 {
+                    messages[idx].toolCalls = []
+                    if step == 5 { messages[idx].content += (messages[idx].content.isEmpty ? "" : "\n\n") + "_(Stopped after several tool steps without a final answer. Ask again to continue.)_" }
+                }
+                if calls.isEmpty || cut || step == 5 {
+                    if messages[idx].content.isEmpty && stats.stop == "length" {
                         messages[idx].content = "_(Stopped at the reply length limit before an answer. Raise \"Max reply length\" in Settings or use a lighter thinking mode.)_"
                     }
                     if stats.stop == "context" {
@@ -165,20 +176,16 @@ final class ChatSession: ObservableObject, Identifiable {
                     }
                     if speak {
                         if stats.stop != "cancelled" { speakNewSentences(messages[idx].content, final: true) }
-                    } else if settings.autoSpeak { Speaker.shared.speak(messages[idx].content, settings: settings) }
+                    } else if settings.autoSpeak, stats.stop != "cancelled" { Speaker.shared.speak(messages[idx].content, settings: settings) }
                     break
                 }
                 save()
                 for call in calls {
-                    phase = ToolRegistry.label(call.name)
-                    let result = await ToolRegistry.execute(call, app: app)
-                    engineLog("tool \(call.name) -> " + result.text.replacingOccurrences(of: "\n", with: " | ").prefix(200))
-                    var tm = Message(role: .tool, content: result.text, toolName: call.name)
-                    tm.attachments = result.attachments
-                    tm.imageIDs = result.imageIDs
-                    messages.append(tm)
+                    // every call gets a result, so the transcript stays well formed even when stopped part-way
+                    messages.append(cancel.isCancelled ? Message(role: .tool, content: "Not run: the user stopped the reply.", toolName: call.name) : await runTool(call))
                 }
                 save()
+                if cancel.isCancelled { return }
             }
         } catch let e as EngineError {
             if case .cancelled = e {} else { fail("\(e)") }
@@ -188,7 +195,7 @@ final class ChatSession: ObservableObject, Identifiable {
     // MARK: Apple's models
     // Apple's framework runs the whole turn itself, including tool calls, so this mirrors the loop above from its callbacks.
 
-    private var appleWork: Task<GenStats, Error>?
+    private var appleWork: Task<(stats: GenStats, text: String), Error>?
     private var appleCurrent: UUID?
 
     private func appleTurn(_ model: ModelRef, system: String, tools: [ToolSpec], params: SamplingParams, speak: Bool) async throws {
@@ -230,11 +237,11 @@ final class ChatSession: ObservableObject, Identifiable {
             }
             appleWork = work
             do {
-                var stats = try await work.value
+                let (stats, text) = try await work.value
                 appleWork = nil
                 epoch.bump()                                    // late streamed text must not overwrite the final answer
-                stats.contextSize = stats.contextSize > 0 ? stats.contextSize : 0
                 if let id = appleCurrent, let i = messages.lastIndex(where: { $0.id == id }) {
+                    if !text.isEmpty { messages[i].content = text }     // the last streamed update may still be in flight
                     messages[i].stats = stats
                     engineLog("apple reply: " + messages[i].content.replacingOccurrences(of: "\n", with: "\\n").prefix(300))
                     if speak { speakNewSentences(messages[i].content, final: true) }
@@ -244,14 +251,14 @@ final class ChatSession: ObservableObject, Identifiable {
                 return
             } catch EngineError.contextOverflow {
                 appleWork = nil
-                messages.removeSubrange((ui + 1 + kept.count)...)
+                // Only the unfinished reply goes; tools that already ran keep their results, so nothing runs twice.
+                if let last = messages.last, last.role == .assistant, last.toolCalls.isEmpty { messages.removeLast() }
                 guard windowStart < ui else { throw EngineError.loadFailed("this message is too long for \(model.name). Shorten it or use another model.") }
                 var next = windowStart + max(1, (ui - windowStart + 1) / 2)
                 while next < ui && messages[next].role != .user { next += 1 }
                 windowStart = min(next, ui)
             } catch {
                 appleWork = nil
-                if let id = appleCurrent, let i = messages.lastIndex(where: { $0.id == id }), messages[i].content.isEmpty, messages[i].toolCalls.isEmpty { messages.remove(at: i) }
                 streamingID = nil
                 throw error
             }
@@ -260,25 +267,28 @@ final class ChatSession: ObservableObject, Identifiable {
 
     private func appleTool(_ call: ToolCall) async -> String {
         if let id = appleCurrent, let i = messages.lastIndex(where: { $0.id == id }) { messages[i].toolCalls.append(call) }
-        phase = ToolRegistry.label(call.name)
-        let result = await ToolRegistry.execute(call, app: app)
-        engineLog("tool \(call.name) -> " + result.text.replacingOccurrences(of: "\n", with: " | ").prefix(200))
-        var tm = Message(role: .tool, content: result.text, toolName: call.name)
-        tm.attachments = result.attachments
-        tm.imageIDs = result.imageIDs
+        let tm = await runTool(call)
         messages.append(tm)
         let next = Message(role: .assistant)
         messages.append(next)
         appleCurrent = next.id; streamingID = next.id; spokenLen = 0
         phase = "Thinking…"
         save()
-        return result.text
+        return tm.content
     }
 
-    private func fail(_ msg: String) {
-        error = msg
-        if let last = messages.last, last.role == .assistant, last.content.isEmpty, last.toolCalls.isEmpty { messages.removeLast() }
+    /// Runs one tool call and returns its result as a transcript message.
+    private func runTool(_ call: ToolCall) async -> Message {
+        phase = ToolRegistry.label(call.name)
+        let result = await ToolRegistry.execute(call, app: app)
+        engineLog("tool \(call.name) -> " + result.text.replacingOccurrences(of: "\n", with: " | ").prefix(200))
+        var tm = Message(role: .tool, content: result.text, toolName: call.name)
+        tm.attachments = result.attachments
+        tm.imageIDs = result.imageIDs
+        return tm
     }
+
+    private func fail(_ msg: String) { error = msg }
 
     /// Generates into messages[index], shrinking the window and retrying if the context overflows.
     private func generateInto(index: Int, system: String, tools: [ToolSpec], think: ThinkMode, params: SamplingParams) async throws -> GenStats {
@@ -314,10 +324,10 @@ final class ChatSession: ObservableObject, Identifiable {
                         return m
                     }
                     stats = try await engine.generate(system: system, messages: msgs, images: images, tools: tools, thinking: think != .off,
-                                                      stops: app.library.active.flatMap { app.library.profile(for: $0)?.stops } ?? [], params: params, onProgress: onProgress, onPiece: onPiece)
+                                                      stops: app.library.active.flatMap { app.library.profile(for: $0)?.stops } ?? [], params: params, cancel: cancel, onProgress: onProgress, onPiece: onPiece)
                 } else {
                     let segments = PromptRenderer.render(system: system, tools: tools, think: think, messages: window) { store.imageData($0.id) }
-                    stats = try await engine.generate(segments: segments, genID: gid, params: params, onProgress: onProgress, onPiece: onPiece)
+                    stats = try await engine.generate(segments: segments, genID: gid, params: params, cancel: cancel, onProgress: onProgress, onPiece: onPiece)
                 }
                 apply(raw: acc.value, to: mid, think: think, final: true)
                 return stats
@@ -343,13 +353,14 @@ final class ChatSession: ObservableObject, Identifiable {
     private var speakStream = false
     private var spokenLen = 0
 
+    private static let sentenceEnd = try! NSRegularExpression(pattern: "[.!?:][\"')\\]*]*\\s|\n")
+
     private func speakNewSentences(_ content: String, final: Bool) {
         guard content.count > spokenLen else { return }
         let tail = String(content.dropFirst(spokenLen))
         var end = tail.endIndex
         if !final {
-            let re = try? NSRegularExpression(pattern: "[.!?:][\"')\\]*]*\\s|\n")
-            guard let m = re?.matches(in: tail, range: NSRange(tail.startIndex..., in: tail)).last, let r = Range(m.range, in: tail) else { return }
+            guard let m = ChatSession.sentenceEnd.matches(in: tail, range: NSRange(tail.startIndex..., in: tail)).last, let r = Range(m.range, in: tail) else { return }
             end = r.upperBound
             // wait for a code block to close rather than reading half of it
             if content.prefix(spokenLen + tail.distance(from: tail.startIndex, to: end)).components(separatedBy: "```").count % 2 == 0 { return }

@@ -143,6 +143,7 @@ final class AppModel: ObservableObject {
         personas = Persona.defaults + (store.load("personas.json", as: [Persona].self) ?? [])
         memories = store.load("memories.json", as: [String].self) ?? []
         chats = store.load("index.json", as: [ConversationMeta].self) ?? []
+        library.isReplying = { [unowned self] in anyGenerating }
         EngineService.shared.refreshFiles()
         Downloader.shared.resume()
         if let u = settings.profilesURL, !u.isEmpty { Task { await library.loadRemoteProfiles(from: u) } }
@@ -154,7 +155,7 @@ final class AppModel: ObservableObject {
                 library.download(pick.0, repo: r)
             }
         }
-        if let gone = env["GARTH_DELETE_MODEL"]?.lowercased(), let m = library.installed.first(where: { $0.id.lowercased().contains(gone) }) { library.delete(m) }
+        if let gone = env["GARTH_DELETE_MODEL"]?.lowercased(), let m = library.models.first(where: { $0.id.lowercased().contains(gone) }) { library.delete(m) }
         pendingAsk = ProcessInfo.processInfo.environment["GARTH_ASK"]   // test hook
         if let c = ProcessInfo.processInfo.environment["GARTH_NCTX"].flatMap({ Int($0) }) { settings.contextSize = c }   // test hook
         if ProcessInfo.processInfo.environment["GARTH_TOOLS"] == "1" { settings.toolsEnabled = true }
@@ -216,7 +217,7 @@ final class AppModel: ObservableObject {
         for c in chats where c.preview.isEmpty && c.id != keep && sessions[c.id]?.messages.isEmpty != false { delete(c) }
     }
 
-    func stopAll() { for s in sessions.values { s.stop() }; EngineService.shared.cancel() }
+    func stopAll() { for s in sessions.values { s.stop() }; EngineService.shared.cancelWarm() }
 
     private var titlingNow = false
 
@@ -233,11 +234,17 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// The tools a model is offered: the user's switches, narrowed to what that model can handle.
+    func tools(for model: ModelRef?) -> [ToolSpec] {
+        guard settings.toolsEnabled, let model, model.supportsTools else { return [] }
+        return ToolRegistry.specs(model.toggles(settings.tools))
+    }
+
     /// Loads the model and reads the instructions before the user sends anything. `force` is for an empty chat
     /// that is on screen: it replaces whatever earlier conversation the model still holds.
     func prewarm(persona id: UUID? = nil, force: Bool = false) {
         let p = persona(id ?? settings.defaultPersona)
-        let tools = settings.toolsEnabled ? ToolRegistry.specs(settings.tools) : []
+        let tools = self.tools(for: library.active)
         EngineService.shared.prewarm(context: settings.contextSize,
                                      system: PromptRenderer.systemSegment(system: systemPrompt(for: p), tools: tools, think: settings.think), force: force)
     }

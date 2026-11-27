@@ -32,6 +32,15 @@ func engineLog(_ s: String) { print("GARTH " + s); fflush(stdout) }
 /// Bonsai 2.5 has recurrent-state layers, so its memory cannot be rewound to an arbitrary
 /// point. The engine therefore only ever appends: when a request extends what is already in
 /// memory it decodes just the new turns, otherwise it clears and re-reads everything.
+/// A stop request for one piece of engine work. The requester keeps it, so a stop asked for while the work
+/// is still waiting in the queue is not forgotten, and stopping one request leaves the others alone.
+final class CancelToken: @unchecked Sendable {
+    private let lock = NSLock()
+    private var flag = false
+    func cancel() { lock.lock(); flag = true; lock.unlock() }
+    var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return flag }
+}
+
 final class LlamaEngine {
     private var model: OpaquePointer?
     private var ctx: OpaquePointer?
@@ -54,8 +63,9 @@ final class LlamaEngine {
     private var evalToks: [llama_token] = []
     private var evalPos: [Int32] = []
 
-    /// Checked between batches and tokens; set from any thread.
-    var cancelFlag = false
+    /// The current request's stop signal, checked between batches and tokens.
+    private var cancel = CancelToken()
+    private var cancelFlag: Bool { cancel.isCancelled }
     var isLoaded: Bool { ctx != nil }
     var contextUsed: Int { Int(nCells) }
     var visionAvailable: Bool { mmprojPath != nil }
@@ -84,7 +94,7 @@ final class LlamaEngine {
         cp.n_ubatch = UInt32(nBatch)
         if compactCache { cp.type_k = GGML_TYPE_Q4_0; cp.type_v = GGML_TYPE_Q4_0 }   // 4-bit attention cache: ~3.5x smaller
         guard let c = llama_init_from_model(m, cp) else {
-            llama_model_free(m); model = nil
+            llama_model_free(m); model = nil; vocab = nil
             throw EngineError.loadFailed("could not create a \(nCtx)-token context (not enough memory?)")
         }
         ctx = c
@@ -103,6 +113,7 @@ final class LlamaEngine {
         if let model { llama_model_free(model) }
         mctx = nil; ctx = nil; model = nil; vocab = nil
         nPast = 0; nCells = 0; committed = []; pendingGen = nil; evalToks = []; evalPos = []
+        nCtx = 0; memoryDirty = false; mmprojPath = nil; compact = false
     }
 
     deinit { unload() }
@@ -208,10 +219,10 @@ final class LlamaEngine {
 
     /// Brings the model's memory in line with `segments` (the last one being the generation prompt),
     /// then generates. `onProgress` reports prompt reading (0...1); `onPiece` streams raw output text.
-    func generate(segments: [Segment], genID: UUID, params: SamplingParams,
+    func generate(segments: [Segment], genID: UUID, params: SamplingParams, cancel: CancelToken = CancelToken(),
                   onProgress: @escaping (Double) -> Void, onPiece: (String) -> Void) throws -> GenStats {
         guard let ctx, let vocab else { throw EngineError.notLoaded }
-        cancelFlag = false
+        self.cancel = cancel
         var stats = GenStats()
         stats.contextSize = Int(nCtx)
         let t0 = Date()
@@ -329,10 +340,10 @@ final class LlamaEngine {
         case image(OpaquePointer, cells: Int, id: llama_token)
     }
 
-    func generate(prompt: String, images: [Data], addSpecial: Bool, stops: [String], params: SamplingParams,
+    func generate(prompt: String, images: [Data], addSpecial: Bool, stops: [String], params: SamplingParams, cancel: CancelToken = CancelToken(),
                   onProgress: @escaping (Double) -> Void, onPiece: (String) -> Void) throws -> GenStats {
         guard let ctx else { throw EngineError.notLoaded }
-        cancelFlag = false
+        self.cancel = cancel
         var stats = GenStats()
         stats.contextSize = Int(nCtx)
         let t0 = Date()
@@ -475,12 +486,12 @@ final class LlamaEngine {
     /// Reads (or restores) a system prompt ahead of the first message so the user does not wait for it.
     /// Reads the system prompt ahead of the first message. With `force`, whatever conversation is in memory is
     /// dropped first (used when a new chat is opened, since that chat would have to start over anyway).
-    func warm(_ seg: Segment, force: Bool = false) throws {
+    func warm(_ seg: Segment, force: Bool = false, cancel: CancelToken = CancelToken()) throws {
         guard ctx != nil, seg.isSystem else { return }
-        if committed == [seg.key] { return }                       // already read and nothing after it
-        if nPast != 0 || !committed.isEmpty { guard force else { return }; resetMemory() }
+        if committed == [seg.key], !memoryDirty { return }         // already read and nothing after it
+        if nPast != 0 || !committed.isEmpty || memoryDirty { guard force || memoryDirty else { return }; resetMemory() }
         if restorePrefix(seg) { return }
-        cancelFlag = false
+        self.cancel = cancel
         do { try decode(tokenize(seg.text), logitsLast: false) } catch { resetMemory(); throw error }
         committed = [seg.key]
         savePrefix(seg)
