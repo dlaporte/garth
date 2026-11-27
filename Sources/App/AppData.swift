@@ -47,6 +47,7 @@ struct ConversationMeta: Codable, Identifiable, Equatable, Hashable {
     var preview = ""
     var modelName: String?          // the model that last answered in this chat
     var modelID: String?
+    var titleIsDraft: Bool?         // still the first message's opening words; Apple Intelligence may replace it
 }
 
 struct Conversation: Codable {
@@ -200,6 +201,7 @@ final class AppModel: ObservableObject {
         guard !t.isEmpty else { return }
         let s = session(for: meta)
         s.meta.title = t
+        s.meta.titleIsDraft = nil
         s.save()
     }
 

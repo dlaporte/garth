@@ -49,6 +49,7 @@ final class ChatSession: ObservableObject, Identifiable {
         if meta.title == "New chat" {
             let base = trimmed.isEmpty ? (attachments.first?.name ?? "Image") : trimmed
             meta.title = String(base.split(separator: "\n").first?.prefix(48) ?? "Chat")
+            meta.titleIsDraft = true
         }
         save()
         run(speak: speak)
@@ -83,8 +84,24 @@ final class ChatSession: ObservableObject, Identifiable {
             await self.assistantLoop(speak: speak)
             self.generating = false; self.phase = ""; self.progress = nil; self.streamingID = nil
             self.save()
+            await self.retitle()
             UIApplication.shared.endBackgroundTask(bg)
         }
+    }
+
+    /// Replaces the first-words title with a short one written by Apple's on-device model.
+    /// Keeps the draft if that model is unavailable; a title the user typed is never touched.
+    private func retitle() async {
+        guard meta.titleIsDraft == true, !temporary, !EngineService.mock,
+              let q = messages.first(where: { $0.role == .user })?.content, !q.isEmpty,
+              let a = messages.first(where: { $0.role == .assistant && !$0.content.isEmpty })?.content,
+              let t = await AppleEngine.title(question: q, reply: a),
+              meta.titleIsDraft == true else { return }
+        meta.title = t
+        meta.titleIsDraft = nil
+        guard !temporary else { return }
+        app.store.saveConversation(Conversation(meta: meta, messages: messages))
+        app.update(meta)
     }
 
     private func activeTools(_ model: ModelRef? = nil) -> [ToolSpec] {
