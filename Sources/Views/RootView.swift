@@ -56,6 +56,7 @@ struct RootView: View {
         current = meta
         if !app.anyGenerating { app.library.restore(id: meta.modelID, name: meta.modelName) }   // switching would unload the model mid-reply
         app.deleteEmptyChats(except: meta.id)
+        app.dropIdleSessions(except: meta.id)
         setDrawer(false)
     }
 
@@ -172,15 +173,11 @@ private struct Sidebar: View {
         .listRowBackground(RoundedRectangle(cornerRadius: 10).fill(meta.id == current ? Theme.accent.opacity(0.16) : .clear).padding(.horizontal, 8))
         .contextMenu {
             Button { renameText = meta.title; renaming = meta } label: { Label("Rename", systemImage: "pencil") }
-            ShareLink(item: app.session(for: meta).exportMarkdown()) { Label("Share", systemImage: "square.and.arrow.up") }
-            Button { togglePin(meta) } label: { Label(meta.pinned ? "Unpin" : "Pin", systemImage: "pin") }
+            ShareLink(item: ChatExport(id: meta.id), preview: SharePreview(meta.title)) { Label("Share", systemImage: "square.and.arrow.up") }
+            Button { app.togglePin(meta) } label: { Label(meta.pinned ? "Unpin" : "Pin", systemImage: "pin") }
             Button(role: .destructive) { app.delete(meta) } label: { Label("Delete", systemImage: "trash") }
         }
         .swipeActions(edge: .trailing) { Button(role: .destructive) { app.delete(meta) } label: { Label("Delete", systemImage: "trash") } }
-        .swipeActions(edge: .leading) { Button { togglePin(meta) } label: { Label(meta.pinned ? "Unpin" : "Pin", systemImage: "pin") }.tint(.orange) }
-    }
-
-    private func togglePin(_ meta: ConversationMeta) {
-        var m = meta; m.pinned.toggle(); app.update(m); app.session(for: m).meta.pinned = m.pinned
+        .swipeActions(edge: .leading) { Button { app.togglePin(meta) } label: { Label(meta.pinned ? "Unpin" : "Pin", systemImage: "pin") }.tint(.orange) }
     }
 }

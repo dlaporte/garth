@@ -9,7 +9,7 @@ try engine.load(modelPath: args[1], mmprojPath: args[2] == "-" ? nil : args[2], 
 print("loaded, ctx \(engine.nCtx)")
 
 let demoTools = [
-    ToolSpec(name: "get_calendar_events", description: "List the user's calendar events between two dates.",
+    ToolSpec(name: "calendar_events", description: "List the user's calendar events between two dates.",
              params: [ToolParam(name: "start", description: "Start date, YYYY-MM-DD"), ToolParam(name: "end", description: "End date, YYYY-MM-DD")]),
     ToolSpec(name: "create_reminder", description: "Create a reminder.",
              params: [ToolParam(name: "title", description: "What to be reminded of"), ToolParam(name: "due", description: "ISO 8601 date-time", required: false)]),
@@ -28,7 +28,7 @@ func run(_ msgs: inout [Message], system: String = "", tools: [ToolSpec] = [], t
     msgs.append(m)
     print(String(format: "--- prompt: %d new of %d tok in %.2fs (%.0f tok/s) | gen: %d tok %.1f tok/s | stop=%@",
                  st.newPromptTokens, st.promptTokens, st.promptSeconds,
-                 Double(st.newPromptTokens) / max(st.promptSeconds, 0.001), st.tokens, st.tokensPerSecond, st.stop))
+                 Double(st.newPromptTokens) / max(st.promptSeconds, 0.001), st.tokens, st.tokensPerSecond, st.stop.rawValue))
     if !parsed.reasoning.isEmpty { print("[thinking] \(parsed.reasoning.prefix(200))") }
     print("[answer] \(parsed.content)")
     for c in parsed.toolCalls { print("[tool_call] \(c.name) \(c.arguments)") }
@@ -46,7 +46,7 @@ func runT(_ t: ChatTemplate, _ msgs: inout [Message], system: String = "", tools
     msgs.append(Message(role: .assistant, content: parsed.content, reasoning: parsed.reasoning, toolCalls: parsed.toolCalls))
     print(String(format: "--- prompt %d tok (first ids %@, doubled start: %@) | read %d new in %.2fs | gen %d tok %.1f tok/s | stop=%@",
                  toks.count, toks.prefix(3).map(String.init).joined(separator: ","), toks.count > 1 && toks[0] == toks[1] ? "YES" : "no",
-                 st.newPromptTokens, st.promptSeconds, st.tokens, st.tokensPerSecond, st.stop))
+                 st.newPromptTokens, st.promptSeconds, st.tokens, st.tokensPerSecond, st.stop.rawValue))
     if !parsed.reasoning.isEmpty { print("[thinking] \(parsed.reasoning.prefix(160))") }
     print("[answer] \(parsed.content)")
     for c in parsed.toolCalls { print("[tool_call] \(c.name) \(c.arguments)") }
@@ -136,8 +136,8 @@ case "toolimage":
     var toggles = ToolToggles(); toggles.web = false
     let tools = ToolCatalog.specs(toggles)
     var msgs = [Message(role: .user, content: "What's in my most recent photo?"),
-                Message(role: .assistant, toolCalls: [ToolCall(name: "recent_photos", arguments: ["count": "1"])]),
-                Message(role: .tool, content: "\nPhoto 1: taken Wed 2026-11-25 09:14", toolName: "recent_photos", attachments: [att])]
+                Message(role: .assistant, toolCalls: [ToolCall(name: "find_photos", arguments: ["count": "1"])]),
+                Message(role: .tool, content: "\nPhoto 1: taken Wed 2026-11-25 09:14", toolName: "find_photos", attachments: [att])]
     try run(&msgs, system: "You are Garth.", tools: tools, images: [att.id: data])
 case "apptools":
     let sys = "You are Garth, a thoughtful assistant that runs entirely on this iPhone. Be accurate, warm and concise. Use Markdown when it helps.\n\nToday is Wednesday, November 25, 2026. The user's time zone is America/New_York and locale is en_US."

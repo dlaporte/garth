@@ -161,28 +161,28 @@ final class ChatSession: ObservableObject, Identifiable {
                 if stats.tokensPerSecond > 0, stats.tokens >= 24 { var m = app.library.active ?? model; m.measuredTPS = stats.tokensPerSecond; app.library.update(m) }
                 messages[idx].stats = stats
                 engineLog(String(format: "turn: read %d new of %d tok in %.1fs | wrote %d tok at %.1f tok/s | stop=%@ | footprint %d MB | tools=%@",
-                                 stats.newPromptTokens, stats.promptTokens, stats.promptSeconds, stats.tokens, stats.tokensPerSecond, stats.stop, footprintMB(),
+                                 stats.newPromptTokens, stats.promptTokens, stats.promptSeconds, stats.tokens, stats.tokensPerSecond, stats.stop.rawValue, footprintMB(),
                                  messages[idx].toolCalls.map(\.name).joined(separator: ",")))
                 if !messages[idx].content.isEmpty { engineLog("reply: " + messages[idx].content.replacingOccurrences(of: "\n", with: "\\n").prefix(400)) }
                 streamingID = nil
                 let calls = messages[idx].toolCalls
                 // Calls that will not be run are dropped: a call with no result would confuse every later turn.
                 // A reply cut off by the length or context limit may hold half a call, which must never run.
-                let cut = stats.stop == "cancelled" || stats.stop == "length" || stats.stop == "context"
+                let cut = stats.stop == .cancelled || stats.stop == .length || stats.stop == .context
                 if !calls.isEmpty, cut || step == 5 {
                     messages[idx].toolCalls = []
                     if step == 5 { messages[idx].content += (messages[idx].content.isEmpty ? "" : "\n\n") + "_(Stopped after several tool steps without a final answer. Ask again to continue.)_" }
                 }
                 if calls.isEmpty || cut || step == 5 {
-                    if messages[idx].content.isEmpty && stats.stop == "length" {
+                    if messages[idx].content.isEmpty && stats.stop == .length {
                         messages[idx].content = "_(Stopped at the reply length limit before an answer. Raise \"Max reply length\" in Settings or use a lighter thinking mode.)_"
                     }
-                    if stats.stop == "context" {
+                    if stats.stop == .context {
                         messages[idx].content += "\n\n_(The context window filled up here. Send another message to continue; older turns will be dropped.)_"
                     }
                     if speak {
-                        if stats.stop != "cancelled" { speakNewSentences(messages[idx].content, final: true) }
-                    } else if settings.autoSpeak, stats.stop != "cancelled" { Speaker.shared.speak(messages[idx].content, settings: settings) }
+                        if stats.stop != .cancelled { speakNewSentences(messages[idx].content, final: true) }
+                    } else if settings.autoSpeak, stats.stop != .cancelled { Speaker.shared.speak(messages[idx].content, settings: settings) }
                     break
                 }
                 save()
@@ -205,7 +205,6 @@ final class ChatSession: ObservableObject, Identifiable {
     private var appleCurrent: UUID?
 
     private func appleTurn(_ model: ModelRef, system: String, tools: [ToolSpec], params: SamplingParams, speak: Bool) async throws {
-        if let why = AppleEngine.unavailableReason() { throw EngineError.loadFailed(why) }
         guard let ui = messages.lastIndex(where: { $0.role == .user }) else { return }
         let store = app.store
         let flat: (Message) -> Message = { m in       // documents travel as text; images separately
@@ -259,7 +258,7 @@ final class ChatSession: ObservableObject, Identifiable {
                 appleWork = nil
                 // Only the unfinished reply goes; tools that already ran keep their results, so nothing runs twice.
                 if let last = messages.last, last.role == .assistant, last.toolCalls.isEmpty { messages.removeLast() }
-                guard windowStart < ui else { throw EngineError.loadFailed("this message is too long for \(model.name). Shorten it or use another model.") }
+                guard windowStart < ui else { throw EngineError.failed("this message is too long for \(model.name). Shorten it or use another model.") }
                 var next = windowStart + max(1, (ui - windowStart + 1) / 2)
                 while next < ui && messages[next].role != .user { next += 1 }
                 windowStart = min(next, ui)
@@ -291,6 +290,7 @@ final class ChatSession: ObservableObject, Identifiable {
         var tm = Message(role: .tool, content: result.text, toolName: call.name)
         tm.attachments = result.attachments
         tm.imageIDs = result.imageIDs
+        tm.failed = result.failed
         return tm
     }
 
@@ -343,7 +343,7 @@ final class ChatSession: ObservableObject, Identifiable {
                 // Drop the oldest turns (about half), always keeping the latest user turn.
                 let lastUser = messages[..<index].lastIndex { $0.role == .user } ?? windowStart
                 guard windowStart < lastUser else {
-                    throw EngineError.loadFailed("this message is too long for the \(engine.loadedContext)-token context. Raise the context size in Settings or shorten it.")
+                    throw EngineError.failed("this message is too long for the \(engine.loadedContext)-token context. Raise the context size in Settings or shorten it.")
                 }
                 var next = windowStart + max(1, (lastUser - windowStart + 1) / 2)
                 while next < lastUser && messages[next].role != .user { next += 1 }
@@ -398,20 +398,6 @@ final class ChatSession: ObservableObject, Identifiable {
     }
 
     var trimmedCount: Int { windowStart }
-
-    // MARK: export
-
-    func exportMarkdown() -> String {
-        var s = "# \(meta.title)\n\n"
-        for m in messages {
-            switch m.role {
-            case .user: s += "**You:** \(m.content)\n\n"
-            case .assistant: if !m.content.isEmpty { s += "**Garth:** \(m.content)\n\n" }
-            case .tool: break
-            }
-        }
-        return s
-    }
 }
 
 /// Counts tool calls within one Apple turn, so text streamed before a call is not written after it.

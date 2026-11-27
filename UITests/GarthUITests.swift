@@ -66,8 +66,8 @@ final class GarthUITests: XCTestCase {
         cell.swipeLeft()
         app.buttons["Delete"].tap()
         XCTAssertFalse(list.buttons["First chat"].waitForExistence(timeout: 2))
-        app.buttons["DrawerNewChat"].tap()
-        XCTAssertFalse(app.staticTexts["First chat"].exists)       // deleting the open chat leaves a fresh one
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.5)).tap()     // close the drawer without starting a chat
+        XCTAssertFalse(app.staticTexts["First chat"].waitForExistence(timeout: 2))  // deleting the open chat leaves a fresh one
         XCTAssertTrue(app.buttons["Voice mode"].waitForExistence(timeout: 5))
     }
 
@@ -112,7 +112,7 @@ final class GarthUITests: XCTestCase {
         XCTAssertTrue(app.buttons["ModelSwitcher"].label.contains("Bonsai 2.5 27B"))
     }
 
-    func testSettingsPersonaAndModelSheet() {
+    func testSettingsAndPersona() {
         app.buttons["Settings"].tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
         let list = app.collectionViews.element(boundBy: app.collectionViews.count - 1)

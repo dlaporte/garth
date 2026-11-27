@@ -128,8 +128,8 @@ import Foundation
             let small = try await GGUFHeader.read(remote: url, maxBytes: 1 << 20)
             check("remote header capped at 1 MB returns the partial info", small.blockCount == 26 && small.chatTemplate == nil)
         }
-        var locals = [("/Users/dlaporte/code/garth/model/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf", true)]
-        locals.append(("/private/tmp/claude-501/-Users-dlaporte/d860b2a5-adf0-4164-a997-d57fb0ea7a8f/scratchpad/ggufprobe/g.gguf", false))
+        // Run from the repository root. The Bonsai file is checked when it is there; files named on the command line must be.
+        var locals = [("model/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf", false)]
         locals += CommandLine.arguments.dropFirst().map { ($0, true) }
         var bonsai: GGUFInfo?
         for (path, required) in locals {
@@ -160,8 +160,9 @@ import Foundation
         }
         var junk = Data("GGUF".utf8); junk.append(contentsOf: [3, 0, 0, 0] + [UInt8](repeating: 0xff, count: 40))
         check("garbage lengths do not crash", GGUFHeader.parse(junk).complete == false && GGUFHeader.parse(Data("nope".utf8)).complete == false)
-        let hdr = "/private/tmp/claude-501/-Users-dlaporte/d860b2a5-adf0-4164-a997-d57fb0ea7a8f/scratchpad/ggufprobe/hdr.bin"
-        if let d = FileManager.default.contents(atPath: hdr) { check("64-byte hdr.bin is incomplete", GGUFHeader.parse(d).complete == false) }
+        // a real-looking start (magic, version 3, 1 tensor, 5 values) that stops after 64 bytes
+        let stub = Data("GGUF".utf8) + Data([3, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0]) + Data(count: 40)
+        check("a 64-byte header is incomplete", GGUFHeader.parse(stub).complete == false)
 
         // MARK: fit
         let budget = DeviceBudget(gpuBytes: 8 << 30)

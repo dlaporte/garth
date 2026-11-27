@@ -71,7 +71,7 @@ enum ToolCatalog {
                               params: [ToolParam(name: "count", type: "integer", description: "How many, 1-3", required: false),
                                        ToolParam(name: "from", description: "Earliest date, YYYY-MM-DD", required: false),
                                        ToolParam(name: "to", description: "Latest date, YYYY-MM-DD", required: false),
-                                       ToolParam(name: "favorites", description: "true for favorites only", required: false)]))
+                                       ToolParam(name: "favorites", type: "boolean", description: "true for favorites only", required: false)]))
         }
         if t.location {
             s.append(ToolSpec(name: "current_location", description: "Get the user's current city and coordinates.", params: []))
@@ -89,7 +89,7 @@ enum ToolCatalog {
             s.append(ToolSpec(name: "calculate", description: "Evaluate arithmetic exactly. Use for any calculation.",
                               params: [ToolParam(name: "expression", description: "e.g. (2340*0.18)+sqrt(2)")]))
             s.append(ToolSpec(name: "convert_units", description: "Convert a measurement between units.",
-                              params: [ToolParam(name: "value", description: "Number"), ToolParam(name: "from", description: "Unit, e.g. miles"),
+                              params: [ToolParam(name: "value", type: "number", description: "Number"), ToolParam(name: "from", description: "Unit, e.g. miles"),
                                        ToolParam(name: "to", description: "Unit, e.g. km")]))
             s.append(ToolSpec(name: "date_math", description: "Days between two dates, or the date some days after a start date.",
                               params: [ToolParam(name: "start", description: "YYYY-MM-DD (default today)", required: false),
@@ -115,7 +115,7 @@ enum ToolCatalog {
         if t.alarms {
             s.append(ToolSpec(name: "set_alarm", description: "Set an alarm or timer that rings on the iPhone.",
                               params: [ToolParam(name: "time", description: "Alarm time, YYYY-MM-DDTHH:MM", required: false),
-                                       ToolParam(name: "minutes", description: "Or: minutes from now, for a timer", required: false),
+                                       ToolParam(name: "minutes", type: "integer", description: "Or: minutes from now, for a timer", required: false),
                                        ToolParam(name: "label", description: "Short label", required: false)]))
         }
         if t.shortcuts {

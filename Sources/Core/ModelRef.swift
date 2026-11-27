@@ -36,14 +36,17 @@ struct ModelRef: Codable, Identifiable, Equatable, Hashable {
             return bytes > 0 && bytes < 5_000_000_000
         }
     }
-    /// Bonsai always gets the full list: its saved start-up state depends on it.
+    /// The built-in model with its own prompt format, as opposed to one rendered by its chat template.
+    var isBonsai: Bool { kind == .gguf && format == .bonsai }
+
     /// The tools this model is offered, out of those switched on in Settings.
+    /// Bonsai always gets the full list: its saved start-up state depends on it.
     func toggles(_ t: ToolToggles) -> ToolToggles {
         var t = usesFewerTools ? t.reduced : t
-        if !hasVision && !(kind == .gguf && format == .bonsai) { t.photos = false }      // it could not look at them
+        if !hasVision && !isBonsai { t.photos = false }      // it could not look at them
         return t
     }
-    var usesFewerTools: Bool { !(kind == .gguf && format == .bonsai) && (fewerTools ?? isSmall) }
+    var usesFewerTools: Bool { !isBonsai && (fewerTools ?? isSmall) }
 
     var hasVision: Bool { mmproj != nil || kind == .apple }
 

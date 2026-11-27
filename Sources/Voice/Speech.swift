@@ -156,8 +156,12 @@ final class Dictation: ObservableObject {
         }
     }
 
+    private var starting = false
+
     private func startReal() async {
-        guard !listening, await authorize() else { return }
+        guard !listening, !starting else { return }       // a second start while the first waits for permission would orphan it
+        starting = true; defer { starting = false }
+        guard await authorize() else { return }
         guard let recognizer, recognizer.isAvailable else { error = "Speech recognition is unavailable right now."; return }
         do {
             let session = AVAudioSession.sharedInstance()
@@ -180,7 +184,7 @@ final class Dictation: ObservableObject {
                 if input.isVoiceProcessingEnabled { try? input.setVoiceProcessingEnabled(false) }
                 echoActive = false
             }
-            guard input.outputFormat(forBus: 0).sampleRate > 0 else { error = "No microphone is available."; return }
+            guard input.outputFormat(forBus: 0).sampleRate > 0 else { stop(); error = "No microphone is available."; return }
             Dictation.installTap(on: input, request: req) { [weak self] v in Task { @MainActor in self?.level = v } }
             audio.prepare()
             try audio.start()

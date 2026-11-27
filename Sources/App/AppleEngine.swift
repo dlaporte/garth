@@ -36,14 +36,14 @@ enum AppleEngine {
                         params: SamplingParams,
                         runTool: @escaping @Sendable (ToolCall) async -> String,
                         onText: @escaping @Sendable (String) -> Void) async throws -> (stats: GenStats, text: String) {
-        if let why = unavailableReason() { throw EngineError.loadFailed(why) }
+        if let why = unavailableReason() { throw EngineError.failed(why) }
         #if canImport(FoundationModels)
         if #available(iOS 26.0, macOS 26.0, *) {
             return try await run(system: system, history: history, prompt: prompt, images: images, tools: tools,
                                  params: params, runTool: runTool, onText: onText)
         }
         #endif
-        throw EngineError.loadFailed("Apple Intelligence is not available on this device.")
+        throw EngineError.failed("Apple Intelligence is not available on this device.")
     }
 }
 
@@ -195,7 +195,7 @@ extension AppleEngine {
         let device = SystemLanguageModel.default
         var kept: [AppleTool] = []
         do { kept = try tools.map { try AppleTool($0, state: state, run: runTool) } }
-        catch { throw EngineError.loadFailed("a tool has a definition Apple's model cannot use (\(error.localizedDescription))") }
+        catch { throw EngineError.failed("a tool has a definition Apple's model cannot use (\(error.localizedDescription))") }
 
         // The model can count tokens from iOS 26.4; before that go by the JSON size,
         // which measured about two characters per token for tool definitions.
@@ -245,7 +245,7 @@ extension AppleEngine {
                     stats.promptTokens = snap.usage.input.totalTokenCount
                     stats.newPromptTokens = max(0, snap.usage.input.totalTokenCount - snap.usage.input.cachedTokenCount)
                     stats.contextUsed = snap.usage.totalTokenCount
-                    stats.stop = params.maxTokens > 0 && snap.usage.output.totalTokenCount >= params.maxTokens ? "length" : "eos"
+                    stats.stop = params.maxTokens > 0 && snap.usage.output.totalTokenCount >= params.maxTokens ? .length : .eos
                 }
                 guard let v = state.visible(snap.content) else { continue }
                 if !v.hasPrefix(last) { chars += last.count }   // a new answer after a tool call
@@ -277,33 +277,33 @@ extension AppleEngine {
             if let e = error as? LanguageModelError {
                 switch e {
                 case .contextSizeExceeded(let c): return .contextOverflow(needed: c.tokenCount, size: c.contextSize)
-                case .rateLimited(let r): return .loadFailed("Apple's model is busy." + retry(r.resetDate))
-                case .guardrailViolation: return .loadFailed("Apple's safety filter blocked this request.")
-                case .refusal: return .loadFailed("Apple's model declined to answer this.")
-                case .unsupportedLanguageOrLocale: return .loadFailed("Apple's model does not support this language.")
-                case .unsupportedCapability: return .loadFailed("Apple's model cannot handle part of this request (images or tools).")
-                case .timeout: return .loadFailed("Apple's model took too long to answer. Try again.")
-                default: return .loadFailed(e.localizedDescription)
+                case .rateLimited(let r): return .failed("Apple's model is busy." + retry(r.resetDate))
+                case .guardrailViolation: return .failed("Apple's safety filter blocked this request.")
+                case .refusal: return .failed("Apple's model declined to answer this.")
+                case .unsupportedLanguageOrLocale: return .failed("Apple's model does not support this language.")
+                case .unsupportedCapability: return .failed("Apple's model cannot handle part of this request (images or tools).")
+                case .timeout: return .failed("Apple's model took too long to answer. Try again.")
+                default: return .failed(e.localizedDescription)
                 }
             }
-            if error is SystemLanguageModel.Error { return .loadFailed("The model is still downloading.") }
-            if let e = error as? LanguageModelSession.Error, e == .concurrentRequests { return .loadFailed("Apple's model is still answering the previous message.") }
+            if error is SystemLanguageModel.Error { return .failed("The model is still downloading.") }
+            if let e = error as? LanguageModelSession.Error, e == .concurrentRequests { return .failed("Apple's model is still answering the previous message.") }
         }
         // An iOS 26 system reports the same failures through the older error type.
         if let e = error as? LanguageModelSession.GenerationError {
             switch e {
             case .exceededContextWindowSize: return .contextOverflow(needed: contextSize + 1, size: contextSize)
-            case .assetsUnavailable: return .loadFailed("The model is still downloading.")
-            case .guardrailViolation: return .loadFailed("Apple's safety filter blocked this request.")
-            case .refusal: return .loadFailed("Apple's model declined to answer this.")
-            case .rateLimited: return .loadFailed("Apple's model is busy. Try again in a moment.")
-            case .unsupportedLanguageOrLocale: return .loadFailed("Apple's model does not support this language.")
-            case .concurrentRequests: return .loadFailed("Apple's model is still answering the previous message.")
-            default: return .loadFailed(e.localizedDescription)
+            case .assetsUnavailable: return .failed("The model is still downloading.")
+            case .guardrailViolation: return .failed("Apple's safety filter blocked this request.")
+            case .refusal: return .failed("Apple's model declined to answer this.")
+            case .rateLimited: return .failed("Apple's model is busy. Try again in a moment.")
+            case .unsupportedLanguageOrLocale: return .failed("Apple's model does not support this language.")
+            case .concurrentRequests: return .failed("Apple's model is still answering the previous message.")
+            default: return .failed(e.localizedDescription)
             }
         }
         engineLog("apple: unmapped error \(error)")
-        return .loadFailed("Apple's model could not answer (\((error as NSError).domain.split(separator: ".").last ?? "error") \((error as NSError).code)).")
+        return .failed("Apple's model could not answer (\((error as NSError).domain.split(separator: ".").last ?? "error") \((error as NSError).code)).")
     }
 
     private static func retry(_ date: Date?) -> String {

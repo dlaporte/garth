@@ -1,7 +1,9 @@
 import Foundation
 import UIKit
+#if HOMEHEALTH
 import HomeKit
 import HealthKit
+#endif
 import AlarmKit
 import MessageUI
 import MediaPlayer
@@ -22,7 +24,7 @@ enum ChatSearch {
     /// `excluding` is the chat asking, which would otherwise match its own question.
     static func search(_ query: String, app: AppModel, excluding: UUID? = nil) -> ToolResult {
         let words = query.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init).filter { $0.count > 1 }
-        guard !words.isEmpty else { return ToolResult(text: "Error: give some words to search for.") }
+        guard !words.isEmpty else { return ToolResult.error("give some words to search for.") }
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
         var hits: [(score: Int, date: Date, line: String)] = []
         for meta in app.chats where meta.id != excluding {
@@ -47,6 +49,9 @@ enum ChatSearch {
 }
 
 // MARK: - HomeKit
+// Home and Health are built only with the HOMEHEALTH flag (see project.yml): they need capabilities in the signing profile.
+
+#if HOMEHEALTH
 
 @MainActor
 final class HomeTools: NSObject, HMHomeManagerDelegate {
@@ -94,7 +99,7 @@ final class HomeTools: NSObject, HMHomeManagerDelegate {
     }
 
     func list() async -> ToolResult {
-        guard let homes = await homes() else { return ToolResult(text: "Error: the user has not allowed Home access (Settings > Privacy > HomeKit).") }
+        guard let homes = await homes() else { return ToolResult.error("the user has not allowed Home access (Settings > Privacy > HomeKit).") }
         guard !homes.isEmpty else { return ToolResult(text: "No homes are set up in the Home app.") }
         var lines: [String] = []
         for home in homes {
@@ -118,15 +123,15 @@ final class HomeTools: NSObject, HMHomeManagerDelegate {
     }
 
     func control(device: String, action: String, value: String?) async -> ToolResult {
-        guard let homes = await homes() else { return ToolResult(text: "Error: the user has not allowed Home access (Settings > Privacy > HomeKit).") }
+        guard let homes = await homes() else { return ToolResult.error("the user has not allowed Home access (Settings > Privacy > HomeKit).") }
         let want = device.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !want.isEmpty else { return ToolResult(text: "Error: say which device.") }
+        guard !want.isEmpty else { return ToolResult.error("say which device.") }
         let all = homes.flatMap(\.accessories)
         // an exact device name wins; otherwise anything whose name or room matches
         var targets = all.filter { $0.name.lowercased() == want }
         if targets.isEmpty { targets = all.filter { $0.name.lowercased().contains(want) || want.contains($0.name.lowercased()) } }
         if targets.isEmpty { targets = all.filter { ($0.room?.name.lowercased()).map { want.contains($0) || $0.contains(want) } ?? false } }
-        guard !targets.isEmpty else { return ToolResult(text: "Error: no device or room matches \"\(device)\". Call home_devices to see the names.") }
+        guard !targets.isEmpty else { return ToolResult.error("no device or room matches \"\(device)\". Call home_devices to see the names.") }
         let act = action.lowercased()
         var done: [String] = [], failed: [String] = []
         for acc in targets.prefix(12) {
@@ -145,11 +150,11 @@ final class HomeTools: NSObject, HMHomeManagerDelegate {
                     if v > 45 { v = (v - 32) * 5 / 9 }          // given in Fahrenheit; HomeKit stores Celsius
                     try await c.writeValue(v); done.append(acc.name)
                 default:
-                    return ToolResult(text: "Error: action must be on, off, brightness or temperature.")
+                    return ToolResult.error("action must be on, off, brightness or temperature.")
                 }
             } catch { failed.append("\(acc.name) (\(error.localizedDescription))") }
         }
-        if done.isEmpty && failed.isEmpty { return ToolResult(text: "Error: \"\(device)\" cannot do \"\(act)\".") }
+        if done.isEmpty && failed.isEmpty { return ToolResult.error("\"\(device)\" cannot do \"\(act)\".") }
         var out = done.isEmpty ? "" : "Done: \(done.joined(separator: ", "))" + (act == "on" || act == "off" ? " turned \(act)." : " set to \(value ?? "").")
         if !failed.isEmpty { out += (out.isEmpty ? "" : " ") + "Failed: \(failed.joined(separator: ", "))." }
         return ToolResult(text: out)
@@ -162,7 +167,7 @@ enum HealthTools {
     static let store = HKHealthStore()
 
     static func read(metric: String, days: Int) async -> ToolResult {
-        guard HKHealthStore.isHealthDataAvailable() else { return ToolResult(text: "Error: Health data is not available on this device.") }
+        guard HKHealthStore.isHealthDataAvailable() else { return ToolResult.error("Health data is not available on this device.") }
         let n = max(1, min(60, days))
         let cal = Calendar.current
         let start = cal.date(byAdding: .day, value: -(n - 1), to: cal.startOfDay(for: Date()))!
@@ -220,10 +225,10 @@ enum HealthTools {
                     return s
                 }.joined(separator: "\n"))
             default:
-                return ToolResult(text: "Error: metric must be steps, distance, energy, sleep, heart_rate or workouts.")
+                return ToolResult.error("metric must be steps, distance, energy, sleep, heart_rate or workouts.")
             }
         } catch {
-            return ToolResult(text: "Error: could not read Health data (\(error.localizedDescription)).")
+            return ToolResult.error("could not read Health data (\(error.localizedDescription)).")
         }
     }
 
@@ -250,6 +255,8 @@ enum HealthTools {
     }
 }
 
+#endif
+
 // MARK: - alarms and timers
 
 @available(iOS 26.0, *)
@@ -257,15 +264,15 @@ struct GarthAlarm: AlarmMetadata {}
 
 enum AlarmTools {
     static func set(time: String?, minutes: String?, label: String?) async -> ToolResult {
-        guard #available(iOS 26.1, *) else { return ToolResult(text: "Error: alarms need iOS 26.1 or later.") }
+        guard #available(iOS 26.1, *) else { return ToolResult.error("alarms need iOS 26.1 or later.") }
         let date: Date
         if let m = minutes.flatMap({ Double($0.filter { $0.isNumber || $0 == "." }) }), m > 0 { date = Date().addingTimeInterval(m * 60) }
         else if let d = await ToolRegistry.parseDate(time) { date = d }
-        else { return ToolResult(text: "Error: give either time (YYYY-MM-DDTHH:MM) or minutes.") }
-        guard date > Date() else { return ToolResult(text: "Error: that time has already passed.") }
+        else { return ToolResult.error("give either time (YYYY-MM-DDTHH:MM) or minutes.") }
+        guard date > Date() else { return ToolResult.error("that time has already passed.") }
         do {
             guard try await AlarmManager.shared.requestAuthorization() == .authorized else {
-                return ToolResult(text: "Error: the user has not allowed Garth to set alarms (Settings > Apps > Garth).")
+                return ToolResult.error("the user has not allowed Garth to set alarms (Settings > Apps > Garth).")
             }
             let title = (label?.isEmpty == false ? label! : (minutes != nil ? "Timer" : "Alarm"))
             let alert = AlarmPresentation.Alert(title: LocalizedStringResource(stringLiteral: title))
@@ -274,7 +281,7 @@ enum AlarmTools {
             let f = DateFormatter(); f.dateFormat = "EEE yyyy-MM-dd HH:mm"
             return ToolResult(text: "\"\(title)\" will ring at \(f.string(from: date)).")
         } catch {
-            return ToolResult(text: "Error: could not set the alarm (\(error.localizedDescription)).")
+            return ToolResult.error("could not set the alarm (\(error.localizedDescription)).")
         }
     }
 }
@@ -284,11 +291,11 @@ enum AlarmTools {
 @MainActor
 enum ShortcutTools {
     static func run(name: String, input: String?) async -> ToolResult {
-        guard !name.isEmpty else { return ToolResult(text: "Error: give the shortcut's name.") }
+        guard !name.isEmpty else { return ToolResult.error("give the shortcut's name.") }
         var c = URLComponents(string: "shortcuts://run-shortcut")!
         c.queryItems = [URLQueryItem(name: "name", value: name)]
         if let input, !input.isEmpty { c.queryItems! += [URLQueryItem(name: "input", value: "text"), URLQueryItem(name: "text", value: input)] }
-        guard let url = c.url, await UIApplication.shared.open(url) else { return ToolResult(text: "Error: the Shortcuts app could not be opened.") }
+        guard let url = c.url, await UIApplication.shared.open(url) else { return ToolResult.error("the Shortcuts app could not be opened.") }
         return ToolResult(text: "Asked Shortcuts to run \"\(name)\". It runs in the Shortcuts app, and its result is not visible to you; if no shortcut has exactly that name, Shortcuts shows an error to the user.")
     }
 }
@@ -302,8 +309,8 @@ final class ComposeTools: NSObject, MFMessageComposeViewControllerDelegate, MFMa
 
     func draft(to: String, body: String, subject: String?) async -> ToolResult {
         let to = to.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !to.isEmpty, !body.isEmpty else { return ToolResult(text: "Error: both to and body are required.") }
-        guard waiting == nil, let top = topViewController() else { return ToolResult(text: "Error: the app must be on screen to open a draft.") }
+        guard !to.isEmpty, !body.isEmpty else { return ToolResult.error("both to and body are required.") }
+        guard waiting == nil, let top = topViewController() else { return ToolResult.error("the app must be on screen to open a draft.") }
         let vc: UIViewController
         if to.contains("@") {
             guard MFMailComposeViewController.canSendMail() else {
@@ -311,13 +318,13 @@ final class ComposeTools: NSObject, MFMessageComposeViewControllerDelegate, MFMa
                 var c = URLComponents(); c.scheme = "mailto"; c.path = to
                 c.queryItems = [URLQueryItem(name: "subject", value: subject ?? ""), URLQueryItem(name: "body", value: body)]
                 if let url = c.url, await UIApplication.shared.open(url) { return ToolResult(text: "Opened an email draft to \(to) in the mail app. The user still has to send it.") }
-                return ToolResult(text: "Error: no mail app is set up on this iPhone.")
+                return ToolResult.error("no mail app is set up on this iPhone.")
             }
             let m = MFMailComposeViewController()
             m.mailComposeDelegate = self; m.setToRecipients([to]); m.setSubject(subject ?? ""); m.setMessageBody(body, isHTML: false)
             vc = m
         } else {
-            guard MFMessageComposeViewController.canSendText() else { return ToolResult(text: "Error: this device cannot send text messages.") }
+            guard MFMessageComposeViewController.canSendText() else { return ToolResult.error("this device cannot send text messages.") }
             let m = MFMessageComposeViewController()
             m.messageComposeDelegate = self; m.recipients = [to]; m.body = body
             vc = m
@@ -354,7 +361,7 @@ enum MusicTools {
 
     static func play(query: String?, action: String?) async -> ToolResult {
         let status = await MPMediaLibrary.requestAuthorization()
-        guard status == .authorized else { return ToolResult(text: "Error: the user has not allowed access to their music library.") }
+        guard status == .authorized else { return ToolResult.error("the user has not allowed access to their music library.") }
         let player = MPMusicPlayerController.systemMusicPlayer
         if let a = action?.lowercased(), !a.isEmpty, (query ?? "").isEmpty {
             switch a {
@@ -362,10 +369,10 @@ enum MusicTools {
             case "resume", "play": quietForMusic(); player.play(); return ToolResult(text: "Playing.")
             case "next", "skip": player.skipToNextItem(); return ToolResult(text: "Skipped to the next track.")
             case "previous", "back": player.skipToPreviousItem(); return ToolResult(text: "Went back a track.")
-            default: return ToolResult(text: "Error: action must be pause, resume, next or previous.")
+            default: return ToolResult.error("action must be pause, resume, next or previous.")
             }
         }
-        guard let q = query?.trimmingCharacters(in: .whitespacesAndNewlines), !q.isEmpty else { return ToolResult(text: "Error: give a query or an action.") }
+        guard let q = query?.trimmingCharacters(in: .whitespacesAndNewlines), !q.isEmpty else { return ToolResult.error("give a query or an action.") }
         func items(_ query: MPMediaQuery, _ property: String) -> [MPMediaItem] {
             query.addFilterPredicate(MPMediaPropertyPredicate(value: q, forProperty: property, comparisonType: .contains))
             return query.items ?? []

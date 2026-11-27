@@ -55,6 +55,7 @@ struct ModelsView: View {
     @State private var importing = false
     @State private var notice: String?
     @State private var options: ModelRef?
+    @State private var deleting: ModelRef?
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -87,6 +88,9 @@ struct ModelsView: View {
                 Task { do { try await library.importFile(url) } catch { notice = "\(error)" } }
             }
             .sheet(item: $options) { m in ModelOptionsView(id: m.id) }
+            .confirmationDialog("Delete \(deleting?.name ?? "this model")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
+                Button("Delete", role: .destructive) { if let m = deleting { library.delete(m) } }
+            } message: { Text(deleting?.kind == .gguf ? "Its file is removed from this iPhone." : "") }
             .onAppear { dl.resume(); library.scan(); if library.models.isEmpty && dl.progress.isEmpty { tab = 1 } }
         }
         .tint(Theme.accent)
@@ -116,8 +120,9 @@ struct ModelsView: View {
                             }.contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .swipeActions { Button(role: .destructive) { library.delete(m) } label: { Label("Delete", systemImage: "trash") } }
-                        .contextMenu { Button(role: .destructive) { library.delete(m) } label: { Label("Delete", systemImage: "trash") } }
+                        // a model is gigabytes and slow to fetch again, so deleting asks first (and a full swipe does not do it)
+                        .swipeActions(allowsFullSwipe: false) { Button { deleting = m } label: { Label("Delete", systemImage: "trash") }.tint(.red) }
+                        .contextMenu { Button(role: .destructive) { deleting = m } label: { Label("Delete", systemImage: "trash") } }
                     }
                 } header: { Text("On this iPhone") } footer: {
                     Text("Tap a model to use it. One model is loaded at a time; switching reloads on the next message.")
@@ -172,7 +177,7 @@ struct ModelOptionsView: View {
         NavigationStack {
             Form {
                 if let m = library.models.first(where: { $0.id == id }) {
-                    let bonsai = m.kind == .gguf && m.format == .bonsai
+                    let bonsai = m.isBonsai
                     if m.supportsTools && !bonsai {
                         Section {
                             Toggle("Shorter tool list", isOn: Binding(get: { m.usesFewerTools }, set: { v in var c = m; c.fewerTools = v; library.update(c) }))

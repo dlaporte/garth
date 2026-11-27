@@ -90,7 +90,7 @@ enum PromptRenderer {
             i += 1
         }
         let gen = "<|im_start|>assistant\n" + (think == .off ? "<think>\n\n</think>\n\n" : "<think>\n")
-        out.append(Segment(text: gen, isGenPrompt: true))
+        out.append(Segment(text: gen))
         return out
     }
 

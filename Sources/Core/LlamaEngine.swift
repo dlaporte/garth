@@ -11,12 +11,15 @@ struct SamplingParams: Codable, Equatable {
 
 enum EngineError: Error, CustomStringConvertible {
     case notLoaded, loadFailed(String), decodeFailed(Int32), cancelled
+    /// Anything else that stopped a request; the text is the whole message.
+    case failed(String)
     case contextOverflow(needed: Int, size: Int)
     case vision(String)
     var description: String {
         switch self {
         case .notLoaded: return "The model is not loaded."
         case .loadFailed(let m): return "Could not load the model: \(m)"
+        case .failed(let m): return m.prefix(1).uppercased() + m.dropFirst()
         case .decodeFailed(let rc): return "The model ran out of GPU memory or hit an error while processing (code \(rc)). It will reload on your next message; if this repeats, choose a smaller context window in Settings."
         case .cancelled: return "Stopped."
         case .contextOverflow(let n, let s): return "The conversation (\(n) tokens) no longer fits in the \(s)-token context."
@@ -67,8 +70,6 @@ final class LlamaEngine {
     private var cancel = CancelToken()
     private var cancelFlag: Bool { cancel.isCancelled }
     var isLoaded: Bool { ctx != nil }
-    var contextUsed: Int { Int(nCells) }
-    var visionAvailable: Bool { mmprojPath != nil }
 
     private static let backend: Void = {
         llama_log_set({ level, text, _ in
@@ -312,12 +313,12 @@ final class LlamaEngine {
         // Text that might be the start of a stop string is held back until it is known not to be one.
         func flush(upTo end: String.Index) { if sent < end { onPiece(String(text[sent..<end])); sent = end } }
         let longestStop = stops.map(\.count).max() ?? 0
-        stats.stop = "length"
+        stats.stop = .length
         while stats.tokens < params.maxTokens {
-            if cancelFlag { stats.stop = "cancelled"; break }
-            if nCells + 4 >= nCtx { stats.stop = "context"; break }
+            if cancelFlag { stats.stop = .cancelled; break }
+            if nCells + 4 >= nCtx { stats.stop = .context; break }
             let tok = llama_sampler_sample(chain, ctx, -1)
-            if llama_vocab_is_eog(vocab, tok) { stats.stop = "eos"; break }
+            if llama_vocab_is_eog(vocab, tok) { stats.stop = .eos; break }
             pending += piece(tok)
             if let s = String(bytes: pending, encoding: .utf8) { pending.removeAll(); text += s }
             else if pending.count > 16 { pending.removeAll() }
@@ -331,13 +332,13 @@ final class LlamaEngine {
             if let hit = stops.compactMap({ s in text.range(of: s, range: from..<text.endIndex).map { (s, $0) } }).min(by: { $0.1.lowerBound < $1.1.lowerBound }) {
                 let isCall = keepToolCallEnd && hit.0 == "</tool_call>"
                 flush(upTo: isCall ? hit.1.upperBound : max(sent, hit.1.lowerBound))     // the call's closing tag is part of the output
-                stats.stop = isCall ? "tool" : "stop"
+                stats.stop = isCall ? .tool : .stop
                 break
             }
             let held = stops.compactMap { PromptRenderer.partialTagStart(text, tag: $0) }.min() ?? text.endIndex
             flush(upTo: max(sent, held))
         }
-        if stats.stop != "tool" && stats.stop != "stop" { flush(upTo: text.endIndex) }
+        if stats.stop != .tool && stats.stop != .stop { flush(upTo: text.endIndex) }
         stats.seconds = Date().timeIntervalSince(t1)
         stats.contextUsed = Int(nCells)
     }
@@ -388,7 +389,7 @@ final class LlamaEngine {
             case .image(_, let n, let id): want += [llama_token](repeating: id, count: n)
             }
         }
-        guard !want.isEmpty else { throw EngineError.loadFailed("the prompt was empty") }
+        guard !want.isEmpty else { throw EngineError.failed("the prompt was empty") }
 
         // 2. Keep the matching prefix; never split an image, and always leave at least one token to read.
         var keep = 0

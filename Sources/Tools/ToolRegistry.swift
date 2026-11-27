@@ -10,6 +10,10 @@ struct ToolResult {
     var text: String
     var attachments: [Attachment] = []   // images the model should look at
     var imageIDs: [UUID] = []            // images to show the user
+    var failed = false
+
+    /// A result that tells the model the call did not work, and is shown to the user as such.
+    static func error(_ message: String) -> ToolResult { ToolResult(text: "Error: " + message, failed: true) }
 }
 
 @MainActor
@@ -89,7 +93,7 @@ enum ToolRegistry {
     static func execute(_ call: ToolCall, app: AppModel, chat: UUID? = nil) async -> ToolResult {
         let a = call.arguments.mapValues { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         let t = app.settings.tools
-        func off(_ what: String) -> ToolResult { ToolResult(text: "Error: \(what) access is turned off in Garth's settings.") }
+        func off(_ what: String) -> ToolResult { ToolResult.error("\(what) access is turned off in Garth's settings.") }
         do {
             switch call.name {
             case "calendar_events": return t.calendar ? try await calendarEvents(start: a["start"], end: a["end"]) : off("calendar")
@@ -102,17 +106,19 @@ enum ToolRegistry {
             case "calculate":
                 guard t.math else { return off("calculator") }
                 do { let e = a["expression"] ?? ""; return ToolResult(text: "\(e) = \(Calc.format(try Calc.evaluate(e)))") }
-                catch { return ToolResult(text: "Error: could not evaluate that (\(error)). Use numbers, + - * / ^ ( ), and functions such as sqrt().") }
+                catch { return ToolResult.error("could not evaluate that (\(error)). Use numbers, + - * / ^ ( ), and functions such as sqrt().") }
             case "convert_units":
                 guard t.math else { return off("calculator") }
-                do { return ToolResult(text: try Calc.convert(value: a["value"] ?? "", from: a["from"] ?? "", to: a["to"] ?? "")) } catch { return ToolResult(text: "Error: \(error).") }
+                do { return ToolResult(text: try Calc.convert(value: a["value"] ?? "", from: a["from"] ?? "", to: a["to"] ?? "")) } catch { return ToolResult.error("\(error).") }
             case "date_math":
                 guard t.math else { return off("calculator") }
-                do { return ToolResult(text: try Calc.dateMath(start: a["start"], end: a["end"], addDays: a["add_days"])) } catch { return ToolResult(text: "Error: \(error).") }
+                do { return ToolResult(text: try Calc.dateMath(start: a["start"], end: a["end"], addDays: a["add_days"])) } catch { return ToolResult.error("\(error).") }
             case "search_chats": return t.chatSearch ? ChatSearch.search(a["query"] ?? "", app: app, excluding: chat) : off("chat search")
-            case "home_devices": return t.home && homeAndHealthAvailable ? await HomeTools.shared.list() : off("Home")
-            case "home_control": return t.home && homeAndHealthAvailable ? await HomeTools.shared.control(device: a["device"] ?? "", action: a["action"] ?? "", value: a["value"]) : off("Home")
-            case "health_data": return t.health && homeAndHealthAvailable ? await HealthTools.read(metric: a["metric"] ?? "", days: Int(a["days"] ?? "7") ?? 7) : off("Health")
+            #if HOMEHEALTH
+            case "home_devices": return t.home ? await HomeTools.shared.list() : off("Home")
+            case "home_control": return t.home ? await HomeTools.shared.control(device: a["device"] ?? "", action: a["action"] ?? "", value: a["value"]) : off("Home")
+            case "health_data": return t.health ? await HealthTools.read(metric: a["metric"] ?? "", days: Int(a["days"] ?? "7") ?? 7) : off("Health")
+            #endif
             case "set_alarm": return t.alarms ? await AlarmTools.set(time: a["time"], minutes: a["minutes"], label: a["label"]) : off("alarm")
             case "run_shortcut": return t.shortcuts ? await ShortcutTools.run(name: a["name"] ?? "", input: a["input"]) : off("Shortcuts")
             case "draft_message": return t.messages ? await ComposeTools.shared.draft(to: a["to"] ?? "", body: a["body"] ?? "", subject: a["subject"]) : off("message")
@@ -123,16 +129,16 @@ enum ToolRegistry {
             case "generate_image": return t.imageGeneration ? await generateImage(prompt: a["prompt"] ?? "", style: a["style"]) : off("image generation")
             case "remember":
                 guard t.memory else { return off("memory") }
-                guard let f = a["fact"], !f.isEmpty else { return ToolResult(text: "Error: nothing to remember.") }
+                guard let f = a["fact"], !f.isEmpty else { return ToolResult.error("nothing to remember.") }
                 if !app.memories.contains(f) { app.memories.append(f) }
                 return ToolResult(text: "Saved.")
             case "web_search": return t.web ? try await WebTools.search(a["query"] ?? "") : off("web")
             case "read_webpage": return t.web ? try await WebTools.read(a["url"] ?? "") : off("web")
             case "weather": return t.web ? try await WebTools.weather(a["place"] ?? "") : off("web")
-            default: return ToolResult(text: "Error: unknown function \(call.name).")
+            default: return ToolResult.error("unknown function \(call.name).")
             }
         } catch {
-            return ToolResult(text: "Error: \(error.localizedDescription)")
+            return ToolResult.error("\(error.localizedDescription)")
         }
     }
 
@@ -160,7 +166,7 @@ enum ToolRegistry {
     static let events = EKEventStore()
 
     static func calendarEvents(start: String?, end: String?) async throws -> ToolResult {
-        guard try await events.requestFullAccessToEvents() else { return ToolResult(text: "Error: the user has not allowed calendar access (Settings > Privacy > Calendars).") }
+        guard try await events.requestFullAccessToEvents() else { return ToolResult.error("the user has not allowed calendar access (Settings > Privacy > Calendars).") }
         let cal = Calendar.current
         let nextDay = { (d: Date) in cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: d)) ?? d.addingTimeInterval(86400) }
         let s = parseDate(start) ?? cal.startOfDay(for: Date())
@@ -177,12 +183,12 @@ enum ToolRegistry {
     }
 
     static func createEvent(_ a: [String: String]) async throws -> ToolResult {
-        guard let title = a["title"], !title.isEmpty, let start = parseDate(a["start"]) else { return ToolResult(text: "Error: title and a valid start (YYYY-MM-DDTHH:MM) are required.") }
-        guard try await events.requestFullAccessToEvents() else { return ToolResult(text: "Error: the user has not allowed calendar access.") }
-        guard let cal = events.defaultCalendarForNewEvents else { return ToolResult(text: "Error: no default calendar.") }
+        guard let title = a["title"], !title.isEmpty, let start = parseDate(a["start"]) else { return ToolResult.error("title and a valid start (YYYY-MM-DDTHH:MM) are required.") }
+        guard try await events.requestFullAccessToEvents() else { return ToolResult.error("the user has not allowed calendar access.") }
+        guard let cal = events.defaultCalendarForNewEvents else { return ToolResult.error("no default calendar.") }
         let ev = EKEvent(eventStore: events)
         ev.title = title; ev.startDate = start
-        if let end = a["end"], !end.isEmpty, parseDate(end) == nil { return ToolResult(text: "Error: the end is not a valid date (YYYY-MM-DDTHH:MM).") }
+        if let end = a["end"], !end.isEmpty, parseDate(end) == nil { return ToolResult.error("the end is not a valid date (YYYY-MM-DDTHH:MM).") }
         ev.endDate = parseDate(a["end"]).flatMap { $0 > start ? $0 : nil } ?? start.addingTimeInterval(3600)
         ev.isAllDay = (a["start"]?.count ?? 0) <= 10
         ev.location = a["location"]; ev.notes = a["notes"]; ev.calendar = cal
@@ -191,7 +197,7 @@ enum ToolRegistry {
     }
 
     static func listReminders() async throws -> ToolResult {
-        guard try await events.requestFullAccessToReminders() else { return ToolResult(text: "Error: the user has not allowed reminders access.") }
+        guard try await events.requestFullAccessToReminders() else { return ToolResult.error("the user has not allowed reminders access.") }
         let pred = events.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: nil)
         let items: [String] = await withCheckedContinuation { k in
             events.fetchReminders(matching: pred) { rs in
@@ -205,15 +211,15 @@ enum ToolRegistry {
     }
 
     static func createReminder(title: String?, due: String?) async throws -> ToolResult {
-        guard let title, !title.isEmpty else { return ToolResult(text: "Error: title is required.") }
-        guard try await events.requestFullAccessToReminders() else { return ToolResult(text: "Error: the user has not allowed reminders access.") }
-        guard let cal = events.defaultCalendarForNewReminders() else { return ToolResult(text: "Error: no default reminders list.") }
+        guard let title, !title.isEmpty else { return ToolResult.error("title is required.") }
+        guard try await events.requestFullAccessToReminders() else { return ToolResult.error("the user has not allowed reminders access.") }
+        guard let cal = events.defaultCalendarForNewReminders() else { return ToolResult.error("no default reminders list.") }
         let r = EKReminder(eventStore: events)
         r.title = title; r.calendar = cal
         var when = ""
         if let due, !due.isEmpty {
             // saying "set for 9am" about a reminder that has no date would be worse than not creating it
-            guard let d = parseDate(due) else { return ToolResult(text: "Error: the due date is not valid. Use YYYY-MM-DD or YYYY-MM-DDTHH:MM.") }
+            guard let d = parseDate(due) else { return ToolResult.error("the due date is not valid. Use YYYY-MM-DD or YYYY-MM-DDTHH:MM.") }
             let dayOnly = due.count <= 10                              // a day with no time: due that day, no midnight alert
             r.dueDateComponents = Calendar.current.dateComponents(dayOnly ? [.year, .month, .day] : [.year, .month, .day, .hour, .minute], from: d)
             if !dayOnly { r.addAlarm(EKAlarm(absoluteDate: d)) }
@@ -226,9 +232,9 @@ enum ToolRegistry {
     // MARK: contacts
 
     static func searchContacts(_ name: String) async throws -> ToolResult {
-        guard !name.isEmpty else { return ToolResult(text: "Error: name is required.") }
+        guard !name.isEmpty else { return ToolResult.error("name is required.") }
         let store = CNContactStore()
-        guard try await store.requestAccess(for: .contacts) else { return ToolResult(text: "Error: the user has not allowed contacts access.") }
+        guard try await store.requestAccess(for: .contacts) else { return ToolResult.error("the user has not allowed contacts access.") }
         let keys = [CNContactGivenNameKey, CNContactFamilyNameKey, CNContactOrganizationNameKey, CNContactPhoneNumbersKey,
                     CNContactEmailAddressesKey, CNContactBirthdayKey, CNContactPostalAddressesKey] as [CNKeyDescriptor]
         let found = try await Task.detached { try store.unifiedContacts(matching: CNContact.predicateForContacts(matchingName: name), keysToFetch: keys) }.value
@@ -249,8 +255,8 @@ enum ToolRegistry {
 
     static func findPhotos(count: Int, from: String?, to: String?, favorites: Bool) async -> ToolResult {
         let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
-        guard status == .authorized || status == .limited else { return ToolResult(text: "Error: the user has not allowed photo library access.") }
-        guard EngineService.shared.visionAvailable else { return ToolResult(text: "Error: the vision file is not installed, so photos cannot be viewed.") }
+        guard status == .authorized || status == .limited else { return ToolResult.error("the user has not allowed photo library access.") }
+        guard EngineService.shared.visionAvailable else { return ToolResult.error("the vision file is not installed, so photos cannot be viewed.") }
         let opts = PHFetchOptions()
         opts.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
         opts.fetchLimit = min(3, max(1, count))
@@ -290,21 +296,21 @@ enum ToolRegistry {
     // MARK: image generation (Apple Image Playground, on device)
 
     static func generateImage(prompt: String, style: String?) async -> ToolResult {
-        guard !prompt.isEmpty else { return ToolResult(text: "Error: prompt is required.") }
-        guard #available(iOS 18.4, *) else { return ToolResult(text: "Error: image generation needs iOS 18.4 or later.") }
+        guard !prompt.isEmpty else { return ToolResult.error("prompt is required.") }
+        guard #available(iOS 18.4, *) else { return ToolResult.error("image generation needs iOS 18.4 or later.") }
         do {
             let creator = try await ImageCreator()
             let wanted: ImagePlaygroundStyle = style == "sketch" ? .sketch : (style == "animation" ? .animation : .illustration)
             let styles = creator.availableStyles
             engineLog("image: creator ok, styles \(styles.map { String(describing: $0) })")
-            guard let use = styles.contains(wanted) ? wanted : styles.first else { return ToolResult(text: "Error: no image styles are available on this device.") }
+            guard let use = styles.contains(wanted) ? wanted : styles.first else { return ToolResult.error("no image styles are available on this device.") }
             for try await image in creator.images(for: [.text(prompt)], style: use, limit: 1) {
                 guard let data = UIImage(cgImage: image.cgImage).jpegData(compressionQuality: 0.9) else { continue }
                 let id = UUID()
                 ChatStore.shared.saveImage(data, id: id)
                 return ToolResult(text: "The image was generated and is now shown to the user.", imageIDs: [id])
             }
-            return ToolResult(text: "Error: no image was produced.")
+            return ToolResult.error("no image was produced.")
         } catch let e as ImageCreator.Error {
             engineLog("image: ImageCreator.Error \(String(reflecting: e)) | sheet available: \(ImagePlaygroundViewController.isAvailable)")
             switch e {
@@ -312,15 +318,15 @@ enum ToolRegistry {
             case .notSupported where ImagePlaygroundViewController.isAvailable, .unavailable where ImagePlaygroundViewController.isAvailable:
                 // Some devices only offer image creation through Apple's own sheet, where the user picks the result.
                 return await ImageSheet.shared.create(prompt: prompt)
-            case .notSupported: return ToolResult(text: "Error: image generation is unavailable. It needs Apple Intelligence turned on in Settings. Offer to draw a simple SVG instead.")
-            case .unavailable: return ToolResult(text: "Error: image generation is not ready (its models may still be downloading). Offer to draw a simple SVG instead.")
-            case .creationCancelled: return ToolResult(text: "Error: image generation was cancelled.")
-            case .backgroundCreationForbidden: return ToolResult(text: "Error: the app must be on screen to generate images.")
-            default: return ToolResult(text: "Error: image generation failed (\(e.localizedDescription)). The description may not be allowed; try rephrasing.")
+            case .notSupported: return ToolResult.error("image generation is unavailable. It needs Apple Intelligence turned on in Settings. Offer to draw a simple SVG instead.")
+            case .unavailable: return ToolResult.error("image generation is not ready (its models may still be downloading). Offer to draw a simple SVG instead.")
+            case .creationCancelled: return ToolResult.error("image generation was cancelled.")
+            case .backgroundCreationForbidden: return ToolResult.error("the app must be on screen to generate images.")
+            default: return ToolResult.error("image generation failed (\(e.localizedDescription)). The description may not be allowed; try rephrasing.")
             }
         } catch {
             engineLog("image: other error \(String(reflecting: error))")
-            return ToolResult(text: "Error: image generation failed (\(error.localizedDescription)).")
+            return ToolResult.error("image generation failed (\(error.localizedDescription)).")
         }
     }
 }
@@ -334,7 +340,7 @@ final class ImageSheet: NSObject, ImagePlaygroundViewController.Delegate {
     private var presenting = false
 
     func create(prompt: String) async -> ToolResult {
-        guard !presenting, let top = topViewController() else { return ToolResult(text: "Error: the app must be on screen to create images.") }
+        guard !presenting, let top = topViewController() else { return ToolResult.error("the app must be on screen to create images.") }
         presenting = true; defer { presenting = false }
         let vc = ImagePlaygroundViewController()
         vc.concepts = [.text(prompt)]
@@ -357,7 +363,7 @@ final class ImageSheet: NSObject, ImagePlaygroundViewController.Delegate {
 
     func imagePlaygroundViewController(_ vc: ImagePlaygroundViewController, didCreateImageAt url: URL) {
         guard let img = UIImage(contentsOfFile: url.path), let data = img.jpegData(compressionQuality: 0.9) else {
-            return finish(vc, ToolResult(text: "Error: the created image could not be read."))
+            return finish(vc, ToolResult.error("the created image could not be read."))
         }
         let id = UUID()
         ChatStore.shared.saveImage(data, id: id)
@@ -425,7 +431,7 @@ final class LocationFetcher: NSObject, CLLocationManagerDelegate {
     nonisolated func locationManager(_ m: CLLocationManager, didFailWithError e: Error) { Task { @MainActor in self.finish(nil) } }
 
     func describe() async -> ToolResult {
-        guard let loc = await current() else { return ToolResult(text: "Error: location is unavailable or the user has not allowed it.") }
+        guard let loc = await current() else { return ToolResult.error("location is unavailable or the user has not allowed it.") }
         var s = String(format: "Coordinates %.4f, %.4f", loc.coordinate.latitude, loc.coordinate.longitude)
         if let p = try? await CLGeocoder().reverseGeocodeLocation(loc).first {
             s = [p.locality, p.administrativeArea, p.country].compactMap { $0 }.joined(separator: ", ") + ". " + s
@@ -459,13 +465,13 @@ enum WebTools {
     }
 
     static func read(_ urlString: String) async throws -> ToolResult {
-        guard let url = URL(string: urlString), let scheme = url.scheme, ["http", "https"].contains(scheme) else { return ToolResult(text: "Error: a full http(s) URL is required.") }
+        guard let url = URL(string: urlString), let scheme = url.scheme, ["http", "https"].contains(scheme) else { return ToolResult.error("a full http(s) URL is required.") }
         // Read as a stream with a cap: a link to a large file must not be pulled into memory whole.
         let (bytes, response) = try await session.bytes(from: url)
         if let http = response as? HTTPURLResponse {
-            guard (200..<300).contains(http.statusCode) else { return ToolResult(text: "Error: the site answered \(http.statusCode).") }
+            guard (200..<300).contains(http.statusCode) else { return ToolResult.error("the site answered \(http.statusCode).") }
             let type = http.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? "text/html"
-            guard ["text", "html", "json", "xml"].contains(where: type.contains) else { return ToolResult(text: "Error: that link is not a web page (\(type)).") }
+            guard ["text", "html", "json", "xml"].contains(where: type.contains) else { return ToolResult.error("that link is not a web page (\(type)).") }
         }
         var data = Data()
         for try await b in bytes { data.append(b); if data.count >= 1_500_000 { break } }
@@ -474,7 +480,7 @@ enum WebTools {
     }
 
     static func search(_ query: String) async throws -> ToolResult {
-        guard !query.isEmpty, var comps = URLComponents(string: "https://html.duckduckgo.com/html/") else { return ToolResult(text: "Error: query is required.") }
+        guard !query.isEmpty, var comps = URLComponents(string: "https://html.duckduckgo.com/html/") else { return ToolResult.error("query is required.") }
         comps.queryItems = [URLQueryItem(name: "q", value: query)]
         let (data, _) = try await session.data(from: comps.url!)
         let html = String(decoding: data, as: UTF8.self)
@@ -491,7 +497,7 @@ enum WebTools {
     }
 
     static func weather(_ place: String) async throws -> ToolResult {
-        guard !place.isEmpty, var g = URLComponents(string: "https://geocoding-api.open-meteo.com/v1/search") else { return ToolResult(text: "Error: place is required.") }
+        guard !place.isEmpty, var g = URLComponents(string: "https://geocoding-api.open-meteo.com/v1/search") else { return ToolResult.error("place is required.") }
         g.queryItems = [URLQueryItem(name: "name", value: place), URLQueryItem(name: "count", value: "1")]
         let (gd, _) = try await session.data(from: g.url!)
         guard let gj = try JSONSerialization.jsonObject(with: gd) as? [String: Any], let r = (gj["results"] as? [[String: Any]])?.first,

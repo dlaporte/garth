@@ -96,7 +96,8 @@ enum MarkdownParser {
                 var items: [MDItem] = []
                 while i < lines.count {
                     if let m = listMarker(lines[i]) { items.append(MDItem(marker: m.marker, indent: m.indent, text: m.text)) }
-                    else if !lines[i].trimmingCharacters(in: .whitespaces).isEmpty, lines[i].hasPrefix("  "), !items.isEmpty {
+                    else if !lines[i].trimmingCharacters(in: .whitespaces).isEmpty, lines[i].hasPrefix("  "), !items.isEmpty,
+                            !lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("```") {      // a code block under an item is its own block
                         items[items.count - 1].text += "\n" + lines[i].trimmingCharacters(in: .whitespaces)
                     } else { break }
                     i += 1
@@ -219,7 +220,8 @@ struct CodeBlock: View {
     }
 }
 
-/// Renders HTML or SVG the model wrote. No base URL, so the page has nothing local to reach.
+/// Renders HTML or SVG the model wrote. No base URL, so the page has nothing local to reach, and no network
+/// unless the web tools are switched on (see `WebPreview`).
 struct CanvasView: View {
     let code: String
     let isSVG: Bool
@@ -259,13 +261,33 @@ struct CanvasView: View {
 
 struct WebPreview: UIViewRepresentable {
     let html: String
+    /// Pages the model writes get the network only when the user has the web tools switched on.
+    var allowNetwork = AppModel.shared.settings.tools.web
+
+    func makeCoordinator() -> Navigation { Navigation() }
+
     func makeUIView(context: Context) -> WKWebView {
         let cfg = WKWebViewConfiguration()
         cfg.websiteDataStore = .nonPersistent()
         let v = WKWebView(frame: .zero, configuration: cfg)
         v.isOpaque = false
-        v.loadHTMLString(html, baseURL: nil)
+        v.navigationDelegate = context.coordinator
+        if allowNetwork { v.loadHTMLString(html, baseURL: nil); return v }
+        let rules = #"[{"trigger":{"url-filter":"^(https?|wss?|ftp):"},"action":{"type":"block"}}]"#
+        WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "garth-offline", encodedContentRuleList: rules) { list, _ in
+            DispatchQueue.main.async {
+                guard let list else { return }          // without the block in place the page is not shown at all
+                v.configuration.userContentController.add(list)
+                v.loadHTMLString(html, baseURL: nil)
+            }
+        }
         return v
     }
     func updateUIView(_ v: WKWebView, context: Context) {}
+
+    final class Navigation: NSObject, WKNavigationDelegate {
+        func webView(_ w: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            decisionHandler(action.navigationType == .linkActivated ? .cancel : .allow)     // a tapped link would replace the preview with no way back
+        }
+    }
 }

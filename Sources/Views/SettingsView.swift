@@ -7,7 +7,7 @@ struct SettingsView: View {
     @ObservedObject var engine = EngineService.shared
     @ObservedObject private var downloads = Downloader.shared
     @Environment(\.dismiss) private var dismiss
-    @State private var showSetup = false
+    @State private var showModels = false
     @State private var newMemory = ""
     @State private var editing: Persona?
     @State private var confirmDelete = false
@@ -16,7 +16,7 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section {
-                    Button { showSetup = true } label: {
+                    Button { showModels = true } label: {
                         HStack {
                             Label(library.active?.name ?? "No model", systemImage: "square.stack.3d.up.fill").labelStyle(RowLabelStyle())
                             Spacer()
@@ -67,7 +67,7 @@ struct SettingsView: View {
                     Toggle(isOn: $app.settings.tools.device) { Label("iPhone status and clipboard", systemImage: "iphone") }
                     Toggle(isOn: $app.settings.tools.web) { Label("Web search, pages and weather", systemImage: "globe") }
                 } header: { Text("Tools Garth may use") } footer: {
-                    Text("Switch tools on or off for a reply with the Tools button above the message box. Everything runs on this iPhone except the web tools, which send your search terms and page requests to the internet (DuckDuckGo, Open-Meteo and the sites you ask for). iOS asks for permission the first time each app is used. Each tool you switch on adds a little to what the model reads at the start of a chat, so turn off the ones you never use. Image generation uses Apple's Image Playground and needs Apple Intelligence. Changing tools makes the next chat take a little longer to start.")
+                    Text("Switch tools on or off for a reply with the Tools button under the message box. Everything runs on this iPhone except the web tools, which send your search terms and page requests to the internet (DuckDuckGo, Open-Meteo and the sites you ask for). iOS asks for permission the first time each app is used. Each tool you switch on adds a little to what the model reads at the start of a chat, so turn off the ones you never use. Image generation uses Apple's Image Playground and needs Apple Intelligence. Changing tools makes the next chat take a little longer to start.")
                 }
 
                 if app.settings.tools.memory {
@@ -75,7 +75,7 @@ struct SettingsView: View {
                         ForEach(app.memories, id: \.self) { Text($0) }.onDelete { app.memories.remove(atOffsets: $0) }
                         HStack {
                             TextField("Add something to remember", text: $newMemory)
-                            Button("Add") { let m = newMemory.trimmingCharacters(in: .whitespaces); if !m.isEmpty { app.memories.append(m) }; newMemory = "" }.disabled(newMemory.isEmpty)
+                            Button("Add") { let m = newMemory.trimmingCharacters(in: .whitespaces); if !m.isEmpty, !app.memories.contains(m) { app.memories.append(m) }; newMemory = "" }.disabled(newMemory.isEmpty)
                         }
                     } header: { Text("Memory") } footer: { Text("Shared with every chat. You can also say \"remember that…\" in a conversation.") }
                 }
@@ -125,7 +125,7 @@ struct SettingsView: View {
             }
             .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
-            .sheet(isPresented: $showSetup) { ModelsView() }
+            .sheet(isPresented: $showModels) { ModelsView() }
             .sheet(item: $editing) { PersonaEditor(persona: $0) }
             .confirmationDialog("Delete every chat on this iPhone?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete all chats", role: .destructive) { for c in app.chats { app.delete(c) } }

@@ -77,9 +77,8 @@ final class ModelLibrary: ObservableObject {
             var m = pending[name] ?? ModelRef(id: name, name: ModelRef.displayName(file: name))
             m.id = name; m.file = name; m.kind = .gguf
             m.quant = m.quant.isEmpty ? HFClient.quantName(name) : m.quant
-            m.format = ModelRef.isBonsai25(name) ? .bonsai : .template
-            if m.format == .bonsai { m.name = "Bonsai 2.5 27B" }
-            if let f = profile(for: m)?.format { m.format = f }
+            m.format = profile(for: m)?.format ?? .template        // the built-in profile is what marks Bonsai
+            if m.isBonsai { m.name = "Bonsai 2.5 27B" }
             if let info = try? GGUFHeader.read(local: ModelLibrary.url(name)) {
                 m.architecture = info.architecture; m.trainedContext = info.contextLength; m.parameterCount = info.parameterCount ?? m.parameterCount
             }
@@ -89,7 +88,7 @@ final class ModelLibrary: ObservableObject {
         for i in out.indices where out[i].kind == .gguf {
             guard let file = out[i].file else { continue }
             out[i].bytes = size(file)
-            if out[i].format != .bonsai { out[i].name = ModelRef.displayName(file: file) }
+            if !out[i].isBonsai { out[i].name = ModelRef.displayName(file: file) }
             if let p = out[i].mmproj, !names.contains(p), !downloading.contains(p) { out[i].mmproj = nil }
             if out[i].mmproj == nil {
                 // a file copied in by hand: pair it with a projector that shares most of the model's name
@@ -103,7 +102,7 @@ final class ModelLibrary: ObservableObject {
             for f in [out[i].file, out[i].mmproj].compactMap({ $0 }) { ModelFiles.excludeFromBackup(ModelLibrary.url(f)) }
         }
         if activeID == nil || !out.contains(where: { $0.id == activeID }) {
-            activeID = (out.first { $0.kind == .gguf && $0.format == .bonsai } ?? out.first)?.id
+            activeID = (out.first { $0.isBonsai } ?? out.first)?.id
         }
         if out != models { models = out }
         save()
@@ -111,7 +110,7 @@ final class ModelLibrary: ObservableObject {
     }
 
     /// The model used when nothing else decides: Bonsai if it is installed, otherwise the first model.
-    var defaultID: String? { (models.first { $0.kind == .gguf && $0.format == .bonsai } ?? models.first)?.id }
+    var defaultID: String? { (models.first { $0.isBonsai } ?? models.first)?.id }
 
     /// Reopening a chat brings back the model that last answered in it; the default if that model is gone.
     func restore(id: String?, name: String?) {
@@ -187,11 +186,11 @@ final class ModelLibrary: ObservableObject {
     /// temporary name first, so a failed copy leaves an existing model of the same name alone.
     func importFile(_ src: URL) async throws {
         let name = src.lastPathComponent
-        guard src.pathExtension.lowercased() == "gguf" else { throw EngineError.loadFailed("that is not a GGUF model file") }
-        guard name != Titler.file, Downloader.shared.progress[name] == nil else { throw EngineError.loadFailed("a file with that name is already in use") }
+        guard src.pathExtension.lowercased() == "gguf" else { throw EngineError.failed("that is not a GGUF model file") }
+        guard name != Titler.file, Downloader.shared.progress[name] == nil else { throw EngineError.failed("a file with that name is already in use") }
         let dest = ModelLibrary.url(name)
         guard src.standardizedFileURL != dest.standardizedFileURL else { scan(); return }
-        guard !(isReplying() && models.contains { $0.file == name && $0.id == activeID }) else { throw EngineError.loadFailed("wait for the reply to finish before replacing the model in use") }
+        guard !(isReplying() && models.contains { $0.file == name && $0.id == activeID }) else { throw EngineError.failed("wait for the reply to finish before replacing the model in use") }
         try await Task.detached(priority: .userInitiated) {
             let scoped = src.startAccessingSecurityScopedResource()
             defer { if scoped { src.stopAccessingSecurityScopedResource() } }

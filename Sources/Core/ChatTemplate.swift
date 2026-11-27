@@ -35,8 +35,8 @@ final class ChatTemplate: @unchecked Sendable {
         }
         let body = String(data: try JSONSerialization.data(withJSONObject: req), encoding: .utf8) ?? "{}"
         let out = ChatTemplate.take(garth_chat_apply(handle, body))
-        if let e = out["error"] as? String { throw EngineError.loadFailed("this model's chat template could not be applied (\(e))") }
-        guard let prompt = out["prompt"] as? String else { throw EngineError.loadFailed("this model's chat template returned nothing") }
+        if let e = out["error"] as? String { throw EngineError.failed("this model's chat template could not be applied (\(e))") }
+        guard let prompt = out["prompt"] as? String else { throw EngineError.failed("this model's chat template returned nothing") }
         return Applied(prompt: prompt, stops: out["additional_stops"] as? [String] ?? [])
     }
 
@@ -107,10 +107,5 @@ final class ChatTemplate: @unchecked Sendable {
             }
         }
         return out
-    }
-
-    /// Images in prompt order, matching the media markers `openAI` emits.
-    static func images(_ messages: [Message], data: (Attachment) -> Data?) -> [Data] {
-        messages.flatMap { m in m.attachments.filter { $0.kind == .image }.compactMap(data) }
     }
 }

@@ -47,12 +47,34 @@ struct ConversationMeta: Codable, Identifiable, Equatable, Hashable {
     var preview = ""
     var modelName: String?          // the model that last answered in this chat
     var modelID: String?
-    var titleIsDraft: Bool?         // still the first message's opening words; Apple Intelligence may replace it
+    var titleIsDraft: Bool?         // still the first message's opening words; the titling model may replace it
 }
 
 struct Conversation: Codable {
     var meta: ConversationMeta
     var messages: [Message] = []
+}
+
+extension Conversation {
+    var markdown: String {
+        var s = "# \(meta.title)\n\n"
+        for m in messages {
+            switch m.role {
+            case .user: s += "**You:** \(m.content)\n\n"
+            case .assistant: if !m.content.isEmpty { s += "**Garth:** \(m.content)\n\n" }
+            case .tool: break
+            }
+        }
+        return s
+    }
+}
+
+/// A chat as Markdown for the share sheet, read from disk only when it is actually shared.
+struct ChatExport: Transferable {
+    let id: UUID
+    static var transferRepresentation: some TransferRepresentation {
+        ProxyRepresentation { (e: ChatExport) in ChatStore.shared.loadConversation(e.id)?.markdown ?? "" }
+    }
 }
 
 /// Plain JSON files under Application Support. Small, inspectable, and saved after every turn.
@@ -70,7 +92,7 @@ final class ChatStore {
         let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         root = support.appendingPathComponent("Garth")
         // the app was first called Qwensai: carry its chats and settings over
-        let legacy = support.appendingPathComponent("Qwen" + "sai")
+        let legacy = support.appendingPathComponent("Qwensai")
         if fm.fileExists(atPath: legacy.path), !fm.fileExists(atPath: root.path) { try? fm.moveItem(at: legacy, to: root) }
         chatsDir = root.appendingPathComponent("chats")
         imagesDir = root.appendingPathComponent("images")
@@ -190,15 +212,15 @@ final class AppModel: ObservableObject {
             }
         }
         if let gone = env["GARTH_DELETE_MODEL"]?.lowercased(), let m = library.models.first(where: { $0.id.lowercased().contains(gone) }) { library.delete(m) }
-        pendingAsk = ProcessInfo.processInfo.environment["GARTH_ASK"]   // test hook
-        if let c = ProcessInfo.processInfo.environment["GARTH_NCTX"].flatMap({ Int($0) }) { settings.contextSize = c }   // test hook
-        if ProcessInfo.processInfo.environment["GARTH_TOOLS"] == "1" { settings.toolsEnabled = true }
-        if let t = ProcessInfo.processInfo.environment["GARTH_DELETE_CHATS"] {      // test hook: remove chats whose title starts with any of these (| separated)
+        pendingAsk = env["GARTH_ASK"]   // test hook
+        if let c = env["GARTH_NCTX"].flatMap({ Int($0) }) { settings.contextSize = c }   // test hook
+        if env["GARTH_TOOLS"] == "1" { settings.toolsEnabled = true }
+        if let t = env["GARTH_DELETE_CHATS"] {      // test hook: remove chats whose title starts with any of these (| separated)
             let gone = { (c: ConversationMeta) in t.split(separator: "|").contains { c.title.hasPrefix($0) } }
             for c in chats where gone(c) { store.deleteConversation(c.id) }
             chats.removeAll(where: gone)
         }
-        if ProcessInfo.processInfo.environment["GARTH_RESET"] != nil {   // UI tests start clean
+        if env["GARTH_RESET"] != nil {   // UI tests start clean
             for c in chats { store.deleteConversation(c.id) }
             chats = []; settings = AppSettings(); memories = []; personas = Persona.defaults
         }
@@ -242,7 +264,18 @@ final class AppModel: ObservableObject {
         let s = session(for: meta)
         s.meta.title = t
         s.meta.titleIsDraft = nil
-        s.save()
+        s.saveQuietly()             // renaming or pinning is not "using" the chat: it keeps its place in the list
+    }
+
+    func togglePin(_ meta: ConversationMeta) {
+        let s = session(for: meta)
+        s.meta.pinned.toggle()
+        s.saveQuietly()
+    }
+
+    /// Lets go of chats that are not on screen and not replying; each holds its whole message list.
+    func dropIdleSessions(except keep: UUID?) {
+        sessions = sessions.filter { $0.key == keep || $0.value.generating || $0.value.temporary }
     }
 
     func delete(_ meta: ConversationMeta) {
@@ -269,11 +302,7 @@ final class AppModel: ObservableObject {
         guard !titlingNow, Titler.shared.ready else { return }
         titlingNow = true; defer { titlingNow = false }
         for m in sortedChats.filter({ $0.titleIsDraft == true && !$0.preview.isEmpty }).prefix(5) {
-            let s = session(for: m)
-            // nothing better will come for this one: keep its first words rather than retry at every launch
-            if await !s.retitle(), !s.generating, s.messages.contains(where: { $0.role == .assistant && !$0.content.isEmpty }) {
-                s.meta.titleIsDraft = nil; s.saveQuietly()
-            }
+            await session(for: m).retitle()      // it gives up by itself once a chat is long and still has no usable title
         }
     }
 

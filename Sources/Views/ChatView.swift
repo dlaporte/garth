@@ -14,16 +14,16 @@ struct ChatView: View {
     @ObservedObject var library = ModelLibrary.shared
     @AppStorage("ideasSeen") private var ideasSeen = false
     @ObservedObject var dictation = Dictation.shared
-    @ObservedObject var speaker = Speaker.shared
 
     @State private var draft = ""
+    @State private var typedBeforeDictation = ""
     @State private var pending: [Attachment] = []
     @State private var showPhotos = false
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showCamera = false
     @State private var showFiles = false
     @State private var showVoice = false
-    @State private var showSetup = false
+    @State private var showModels = false
     @State private var notice: String?
     @State private var viewer: ViewerImage?
     @State private var editText = ""
@@ -87,7 +87,7 @@ struct ChatView: View {
         .fullScreenCover(isPresented: $showCamera) { CameraPicker { addImage($0) }.ignoresSafeArea() }
         .fileImporter(isPresented: $showFiles, allowedContentTypes: [.pdf, .plainText, .text, .sourceCode, .json, .commaSeparatedText, .image], allowsMultipleSelection: false) { addFile($0) }
         .fullScreenCover(isPresented: $showVoice) { VoiceModeView(session: session) }
-        .sheet(isPresented: $showSetup) { ModelsView() }
+        .sheet(isPresented: $showModels) { ModelsView() }
         .sheet(item: $viewer) { ImageViewer(id: $0.id) }
         .alert("Garth", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) { Button("OK") {} } message: { Text(notice ?? "") }
         .alert("Edit message", isPresented: $showEdit) {
@@ -95,14 +95,18 @@ struct ChatView: View {
             Button("Cancel", role: .cancel) {}
             Button("Resend") { session.editLast(editText) }
         } message: { Text("The reply will be written again from this point.") }
-        .onChange(of: dictation.transcript) { _, t in if dictation.listening && !showVoice { draft = t } }
+        .onChange(of: dictation.transcript) { _, t in
+            // dictation adds to what was already typed
+            if dictation.listening && !showVoice { draft = typedBeforeDictation.isEmpty ? t : typedBeforeDictation + " " + t }
+        }
         .onAppear {
             consumePending()
             // a fresh chat: read the instructions now, while the user is still typing
             if session.messages.isEmpty && !session.generating { app.prewarm(persona: session.meta.personaID, force: true) }
         }
-        .onChange(of: app.settings) { _, _ in
+        .onChange(of: app.settings) { old, new in
             // tools, thinking mode or context changed: the instructions are different, so read them again early
+            guard old.tools != new.tools || old.toolsEnabled != new.toolsEnabled || old.think != new.think || old.contextSize != new.contextSize else { return }
             if session.messages.isEmpty && !session.generating { app.prewarm(persona: session.meta.personaID, force: true) }
         }
         .onChange(of: app.pendingVoice) { _, _ in consumePending() }
@@ -142,7 +146,7 @@ struct ChatView: View {
 
     @ViewBuilder private var statusBar: some View {
         if engine.state == .missingModel {
-            Button { showSetup = true } label: {
+            Button { showModels = true } label: {
                 Label("No model is on this iPhone yet. Tap to add one.", systemImage: "arrow.down.circle.fill")
                     .font(.footnote).frame(maxWidth: .infinity).padding(10)
                     .background(Color.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 12))
@@ -199,7 +203,7 @@ struct ChatView: View {
                     TextField(dictation.listening ? "Listening…" : "Message Garth", text: $draft, axis: .vertical)
                         .lineLimit(1...6).focused($focused).padding(.vertical, 8).padding(.leading, 12)
                     Button {
-                        if dictation.listening { dictation.stop() } else { dictation.onSilence = nil; Task { await dictation.start() } }
+                        if dictation.listening { dictation.stop() } else { typedBeforeDictation = draft.trimmingCharacters(in: .whitespaces); dictation.onSilence = nil; Task { await dictation.start() } }
                     } label: {
                         Image(systemName: dictation.listening ? "waveform.circle.fill" : "mic")
                             .font(.system(size: 18)).foregroundStyle(dictation.listening ? .red : .secondary)
@@ -232,7 +236,7 @@ struct ChatView: View {
                     } label: { Chip(icon: "brain", text: app.settings.think.label, on: app.settings.think != .off) }
                     .accessibilityLabel("Thinking: \(app.settings.think.label)")
                 }
-                if library.active?.supportsTools ?? true, !ToolRegistry.specs(app.settings.tools).isEmpty { Button { app.settings.toolsEnabled.toggle() } label: { Chip(icon: "wrench.and.screwdriver", text: "Tools", on: app.settings.toolsEnabled) } }
+                if let m = library.active, m.supportsTools, !ToolRegistry.specs(m.toggles(app.settings.tools)).isEmpty { Button { app.settings.toolsEnabled.toggle() } label: { Chip(icon: "wrench.and.screwdriver", text: "Tools", on: app.settings.toolsEnabled) } }
                 if session.temporary { Chip(icon: "eye.slash", text: "Temporary", on: true) }
                 if session.trimmedCount > 0 { Chip(icon: "scissors", text: "Trimmed", on: false).accessibilityLabel("Older messages trimmed from context") }
                 Spacer()
@@ -267,7 +271,7 @@ struct ChatView: View {
                 }
             }
             Divider()
-            Button { showSetup = true } label: { Label("Models…", systemImage: "square.stack.3d.up") }
+            Button { showModels = true } label: { Label("Models…", systemImage: "square.stack.3d.up") }
         } label: {
             HStack(spacing: 4) {
                 Text(library.active?.name ?? "No model").font(.headline).lineLimit(1)
@@ -322,21 +326,28 @@ struct ChatView: View {
         }
         var text = ""
         var scanned: PDFDocument?
-        if url.pathExtension.lowercased() == "pdf", let pdf = PDFDocument(url: url) {
+        if url.pathExtension.lowercased() == "pdf" {
+            guard let pdf = PDFDocument(url: url) else { notice = "That PDF could not be opened."; return }
             for i in 0..<pdf.pageCount { text += (pdf.page(at: i)?.string ?? "") + "\n" }
             if text.trimmingCharacters(in: .whitespacesAndNewlines).count < 40 { scanned = pdf }
         } else {
-            text = (try? String(contentsOf: url, encoding: .utf8)) ?? (try? String(contentsOf: url, encoding: .isoLatin1)) ?? ""
+            // Latin-1 accepts any bytes at all, so it is only believed when the result looks like text.
+            let latin = (try? String(contentsOf: url, encoding: .isoLatin1)).flatMap { t in
+                t.unicodeScalars.prefix(4000).filter { $0.value < 32 && !"\n\r\t".unicodeScalars.contains($0) }.count <= 4 ? t : nil
+            }
+            text = (try? String(contentsOf: url, encoding: .utf8)) ?? (try? String(contentsOf: url, encoding: .utf16)) ?? latin ?? ""
+            if text.isEmpty { notice = "That file is not text Garth can read."; return }
         }
         if let scanned {
             // A scanned PDF has no text layer: recognise the page images on device.
-            let name = url.lastPathComponent
-            let pages = (0..<min(scanned.pageCount, 12)).compactMap { scanned.page(at: $0)?.thumbnail(of: CGSize(width: 1600, height: 2000), for: .mediaBox).cgImage }
+            let limit = 12
+            let name = url.lastPathComponent + (scanned.pageCount > limit ? " (scanned, first \(limit) of \(scanned.pageCount) pages)" : " (scanned)")
+            let pages = (0..<min(scanned.pageCount, limit)).compactMap { scanned.page(at: $0)?.thumbnail(of: CGSize(width: 1600, height: 2000), for: .mediaBox).cgImage }
             readingFile = true
             Task {
                 let ocr = await Task.detached { TextRecognizer.recognize(pages) }.value
                 readingFile = false
-                finishDocument(text: ocr, name: name + " (scanned)")
+                finishDocument(text: ocr, name: name)
             }
             return
         }
@@ -348,7 +359,8 @@ struct ChatView: View {
         var name = original
         guard !text.isEmpty else { notice = "No readable text was found in that file."; return }
         // Leave about half the context for the conversation; ~3.5 characters per token.
-        let budget = Int(Double(app.settings.contextSize) * 0.5 * 3.5)
+        let window = library.active.map { $0.kind == .apple ? AppleEngine.contextSize() : EngineService.shared.context(for: $0, wanted: app.settings.contextSize) } ?? app.settings.contextSize
+        let budget = Int(Double(window) * 0.5 * 3.5)
         if text.count > budget {
             text = String(text.prefix(budget)) + "\n[…document truncated…]"
             name += " (first \(budget / 1000)K characters)"
@@ -356,8 +368,6 @@ struct ChatView: View {
         }
         pending.append(Attachment(kind: .document, name: name, text: text))
     }
-
-    // MARK: menu
 }
 
 struct Chip: View {
@@ -511,8 +521,8 @@ struct MessageRow: View {
                 Text(message.content.trimmingCharacters(in: .whitespacesAndNewlines)).font(.caption.monospaced()).foregroundStyle(.secondary)
                     .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
             } label: {
-                Label(message.content.hasPrefix("Error") ? "Could not complete" : "Result", systemImage: message.content.hasPrefix("Error") ? "exclamationmark.circle" : "checkmark.circle")
-                    .font(.caption).foregroundStyle(message.content.hasPrefix("Error") ? .orange : .secondary)
+                Label(message.failed ? "Could not complete" : "Result", systemImage: message.failed ? "exclamationmark.circle" : "checkmark.circle")
+                    .font(.caption).foregroundStyle(message.failed ? .orange : .secondary)
             }.tint(.secondary)
         }
     }

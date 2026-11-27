@@ -24,6 +24,15 @@ struct Attachment: Codable, Identifiable, Equatable {
     var text: String?
 }
 
+/// Why a reply ended.
+enum StopReason: String, Codable {
+    case eos, length, cancelled, context
+    case tool       // a tool call was completed
+    case stop       // a stop string was reached
+    /// Saved chats must stay readable even if they hold a reason this version does not know.
+    init(from decoder: Decoder) throws { self = StopReason(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .eos }
+}
+
 struct GenStats: Codable, Equatable {
     var promptTokens = 0
     var newPromptTokens = 0
@@ -32,7 +41,7 @@ struct GenStats: Codable, Equatable {
     var seconds = 0.0
     var contextUsed = 0
     var contextSize = 0
-    var stop = "eos"
+    var stop = StopReason.eos
     var tokensPerSecond: Double { seconds > 0 ? Double(tokens) / seconds : 0 }
 }
 
@@ -83,7 +92,6 @@ struct Segment {
     var text: String
     var images: [Data] = []
     var genID: UUID?        // set for assistant turns
-    var isGenPrompt = false
     var isSystem = false    // eligible for the on-disk prefix cache
 
     var key: String {

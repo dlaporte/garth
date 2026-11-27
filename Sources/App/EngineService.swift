@@ -63,10 +63,10 @@ final class EngineService: ObservableObject {
     /// The context actually used for a model: the user's choice, limited by what the model was trained for.
     func context(for m: ModelRef, wanted: Int) -> Int {
         var c = wanted
-        if m.format != .bonsai, let own = m.context { c = own }
+        if !m.isBonsai, let own = m.context { c = own }
         if let t = m.trainedContext, t > 0 { c = min(c, max(2048, t)) }
         // other models keep a full-precision cache, so a large one may need a smaller window than the setting asks for
-        if m.format != .bonsai, m.bytes > 0 { c = min(c, Device.fit(file: m.file ?? "", bytes: m.bytes, mmproj: m.mmprojBytes, trained: m.trainedContext, params: m.parameterCount).context) }
+        if !m.isBonsai, m.bytes > 0 { c = min(c, Device.fit(file: m.file ?? "", bytes: m.bytes, mmproj: m.mmprojBytes, trained: m.trainedContext, params: m.parameterCount).context) }
         return c
     }
 
@@ -105,7 +105,7 @@ final class EngineService: ObservableObject {
                             let t0 = Date()
                             // the simulator's emulated GPU computes garbage, so real-engine tests there run on the CPU (GARTH_GPU=0)
                             let gpu: Int32 = ProcessInfo.processInfo.environment["GARTH_GPU"] == "0" ? 0 : 99
-                            try engine.load(modelPath: model.path, mmprojPath: vision?.path, nCtx: Int32(context), nGpuLayers: gpu, compactCache: m.format == .bonsai && context >= 16384)
+                            try engine.load(modelPath: model.path, mmprojPath: vision?.path, nCtx: Int32(context), nGpuLayers: gpu, compactCache: m.isBonsai && context >= 16384)
                             engineLog(String(format: "model %@ loaded in %.1fs, ctx %d, footprint %d MB", m.id, Date().timeIntervalSince(t0), context, footprintMB()))
                             var t: ChatTemplate?
                             if m.format == .template {
@@ -192,7 +192,7 @@ final class EngineService: ObservableObject {
         guard !EngineService.mock, !suspended, let m = library.active, m.kind == .gguf else { return }
         Task {
             // the active model may have changed while this one loaded
-            guard (try? await ensureLoaded(context: context)) != nil, loadedModelID == m.id, m.format == .bonsai, let system, !busy else { return }
+            guard (try? await ensureLoaded(context: context)) != nil, loadedModelID == m.id, m.isBonsai, let system, !busy else { return }
             let token = CancelToken(); warmToken = token
             queue.async { [engine] in try? engine.warm(system, force: force, cancel: token) }
         }
@@ -262,7 +262,7 @@ final class EngineService: ObservableObject {
         }
         if !chunk.isEmpty { onPiece(chunk) }
         var s = GenStats(); s.tokens = n; s.seconds = Double(n) / 10.5; s.contextUsed = 420; s.contextSize = 8192; s.promptTokens = 400
-        s.stop = cancel.isCancelled ? "cancelled" : "eos"
+        s.stop = cancel.isCancelled ? .cancelled : .eos
         return s
     }
 }
