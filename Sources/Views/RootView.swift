@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The chat is the home screen. History, search and settings live in a drawer that slides in from the left.
+/// The chat is the home screen. History and search live in a drawer that slides in from the left.
 struct RootView: View {
     @EnvironmentObject var app: AppModel
     @State private var current: ConversationMeta?
@@ -16,7 +16,7 @@ struct RootView: View {
             ZStack(alignment: .leading) {
                 NavigationStack {
                     if let meta = current {
-                        ChatView(session: app.session(for: meta), onMenu: { setDrawer(true) })
+                        ChatView(session: app.session(for: meta), onMenu: { setDrawer(true) }, onSettings: { showSettings = true })
                             .id(meta.id)
                     }
                 }
@@ -33,8 +33,7 @@ struct RootView: View {
                     .accessibilityHidden(true)
 
                 Sidebar(current: current?.id, select: { open($0) }, newChat: { open(app.newChat(persona: $0)) },
-                        newTemporary: { let m = app.newChat(); app.session(for: m).temporary = true; open(m) },
-                        settings: { showSettings = true })
+                        newTemporary: { let m = app.newChat(); app.session(for: m).temporary = true; open(m) })
                     .frame(width: width)
                     .background(Color(.systemBackground).ignoresSafeArea())
                     .offset(x: -width * (1 - shown))
@@ -79,7 +78,6 @@ private struct Sidebar: View {
     let select: (ConversationMeta) -> Void
     let newChat: (UUID?) -> Void
     let newTemporary: () -> Void
-    let settings: () -> Void
     @State private var search = ""
     @State private var renaming: ConversationMeta?
     @State private var renameText = ""
@@ -115,11 +113,7 @@ private struct Sidebar: View {
                 GarthMark(size: 36)
                 Text("Garth").font(.title2.bold())
                 Spacer()
-                Button(action: settings) {
-                    Image(systemName: "gearshape").font(.system(size: 20, weight: .medium)).foregroundStyle(Theme.accent)
-                        .frame(width: 40, height: 40).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityLabel("Settings")
-            }.padding(.leading, 16).padding(.trailing, 8).padding(.top, 10)
+            }.padding(.horizontal, 16).padding(.top, 10)
 
             HStack(spacing: 10) {
                 Menu {

@@ -8,6 +8,7 @@ import Vision
 struct ChatView: View {
     @ObservedObject var session: ChatSession
     var onMenu: () -> Void = {}
+    var onSettings: () -> Void = {}
     @EnvironmentObject var app: AppModel
     @ObservedObject var engine = EngineService.shared
     @ObservedObject var library = ModelLibrary.shared
@@ -79,6 +80,7 @@ struct ChatView: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) { Button(action: onMenu) { Image(systemName: "line.3.horizontal") }.accessibilityLabel("Chats") }
             ToolbarItem(placement: .principal) { modelSwitcher }
+            ToolbarItem(placement: .topBarTrailing) { Button(action: onSettings) { Image(systemName: "gearshape") }.accessibilityLabel("Settings") }
         }
         .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: 3, matching: .images)
         .onChange(of: photoItems) { _, items in Task { await addPhotos(items) } }

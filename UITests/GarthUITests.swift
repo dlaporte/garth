@@ -103,7 +103,6 @@ final class GarthUITests: XCTestCase {
     }
 
     func testSettingsPersonaAndModelSheet() {
-        app.buttons["Chats"].tap()
         app.buttons["Settings"].tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
         let list = app.collectionViews.element(boundBy: app.collectionViews.count - 1)
