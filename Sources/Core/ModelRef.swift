@@ -1,12 +1,12 @@
 import Foundation
 
-/// One model the app can talk to: a GGUF file on the phone, one of Apple's built-in models, or a server.
+/// One model the app can talk to: a GGUF file on the phone, or Apple's built-in on-device model.
 struct ModelRef: Codable, Identifiable, Equatable, Hashable {
-    enum Kind: String, Codable { case gguf, apple, appleCloud, server }
+    enum Kind: String, Codable { case gguf, apple }
     /// How prompts are built for a GGUF model: the hand-tuned Bonsai renderer, or the model's own chat template.
     enum Format: String, Codable { case bonsai, template }
 
-    var id: String                      // gguf: file name; apple: "apple"; appleCloud: "apple-cloud"; server: "server:<uuid>"
+    var id: String                      // gguf: file name; apple: "apple"
     var kind: Kind = .gguf
     var name: String
     var file: String?                   // file names inside Documents
@@ -24,8 +24,6 @@ struct ModelRef: Codable, Identifiable, Equatable, Hashable {
     var supportsThinking = true
     var measuredTPS: Double?
     var measuredMB: Int?
-    var serverURL: String?
-    var serverModel: String?
     var fewerTools: Bool?               // nil = decided by size
     var context: Int?                   // window chosen for this model; nil = automatic
 
@@ -36,7 +34,6 @@ struct ModelRef: Codable, Identifiable, Equatable, Hashable {
         case .gguf:
             if let p = parameterCount, p > 0 { return p < 8_000_000_000 }
             return bytes > 0 && bytes < 5_000_000_000
-        case .appleCloud, .server: return false
         }
     }
     /// Bonsai always gets the full list: its saved start-up state depends on it.
@@ -48,8 +45,7 @@ struct ModelRef: Codable, Identifiable, Equatable, Hashable {
     }
     var usesFewerTools: Bool { !(kind == .gguf && format == .bonsai) && (fewerTools ?? isSmall) }
 
-    var onDevice: Bool { kind == .gguf || kind == .apple }
-    var hasVision: Bool { mmproj != nil || kind == .apple || kind == .appleCloud }
+    var hasVision: Bool { mmproj != nil || kind == .apple }
 
     /// Stable tag for per-model caches (a replaced file of the same name gets a new one).
     var cacheTag: String {
@@ -61,8 +57,6 @@ struct ModelRef: Codable, Identifiable, Equatable, Hashable {
     var summary: String {
         switch kind {
         case .apple: return "Apple's built-in model · no download"
-        case .appleCloud: return "Apple's larger model · runs in Apple's cloud"
-        case .server: return "Your server · leaves this iPhone"
         case .gguf:
             var what = hasVision ? "Chat and photos" : "Text chat"
             if supportsTools { what += ", tools" }

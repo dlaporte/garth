@@ -153,11 +153,6 @@ final class AppModel: ObservableObject {
             }
         }
         if let gone = env["GARTH_DELETE_MODEL"]?.lowercased(), let m = library.installed.first(where: { $0.id.lowercased().contains(gone) }) { library.delete(m) }
-        if let parts = env["GARTH_SERVER"]?.split(separator: "|", omittingEmptySubsequences: false).map(String.init), parts.count >= 2 {   // test hook: "address|model|key"
-            if let old = library.installed.first(where: { $0.kind == .server && $0.name == "Test server" }) { library.delete(old) }
-            library.saveServer(nil, name: "Test server", url: parts[0], model: parts[1], key: parts.count > 2 ? parts[2] : "", tools: true)
-            if let m = library.installed.first(where: { $0.kind == .server && $0.name == "Test server" }) { library.setActive(m.id) }
-        }
         pendingAsk = ProcessInfo.processInfo.environment["GARTH_ASK"]   // test hook
         if let c = ProcessInfo.processInfo.environment["GARTH_NCTX"].flatMap({ Int($0) }) { settings.contextSize = c }   // test hook
         if ProcessInfo.processInfo.environment["GARTH_TOOLS"] == "1" { settings.toolsEnabled = true }

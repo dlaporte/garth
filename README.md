@@ -40,8 +40,6 @@ or download them in the app (Settings > Model).
     swiftc -O -F $F -framework llama -Xlinker -rpath -Xlinker $PWD/$F -import-objc-header Runtime/garth_chat.h -L vendor/garthchat/macos -lgarthchat -lc++ Sources/Core/*.swift Harness/main.swift -o Harness/harness
     ./Harness/harness model/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf - apptools
     ./Harness/harness <any-model.gguf> - tchat      # a model's own chat template: tchat | ttools (TOOLSET=full|reduced uses the app's tool list)
-    # chat-server support against a local stub (build line is at the top of Harness/servertest.swift)
-    python3 Harness/stubserver.py 8177 &  /tmp/servertest
 
     # UI smoke tests in the simulator (mock engine)
     xcodebuild -project Garth.xcodeproj -scheme Garth -destination 'id=<SIMULATOR-UDID>' -derivedDataPath build-sim test
@@ -66,13 +64,9 @@ Launch-time test hooks (environment variables): `GARTH_ASK`, `GARTH_NCTX`, `GART
   `vendor/garthchat/` (run it once before building; no cmake needed). A new model *architecture* needs a newer
   XCFramework: bump the tag in `build.sh` and the download above together.
 - Bonsai 2.5 keeps its hand-tuned renderer and saved system-prompt snapshot (`ModelRef.Format.bonsai`).
-- Apple's on-device model (FoundationModels) appears automatically where available; Apple Private Cloud is opt-in.
+- Apple's on-device model (FoundationModels) appears automatically where available.
 - `ModelProfile` entries (see `ModelLibrary.builtInProfiles`) override sampling, stops, template or capabilities per model.
 - Each installed model has options (the slider button in Models): a shorter tool list, on by default for models under
   8B parameters, and its own context window. Bonsai always uses the full list and the window in Settings.
-- A chat server (any OpenAI-compatible endpoint: llama-server, Ollama, LM Studio) can be added under "Off this iPhone".
-  `Core/ServerEngine.swift` streams `/chat/completions`; the API key lives in the keychain. Text only, opt-in, never
-  chosen automatically. Plain http is allowed for local-network addresses only (`NSAllowsLocalNetworking`).
-- Chats never leave the phone unless you pick an off-phone model, which the model menu marks with a cloud. Discover and
-  downloads contact huggingface.co; Apple Private Cloud sends that chat to Apple; a server gets the whole
-  chat it is used for: messages, the system prompt with saved memories, and tool results.
+- Local only: there is no cloud or server model. Chats stay on the phone. The only network use is Discover and
+  downloads (huggingface.co) and the web tools when they are switched on.

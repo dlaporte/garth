@@ -4,68 +4,42 @@ import FoundationModels
 import ImageIO
 #endif
 
-/// Apple's built-in models (on-device, and Private Cloud Compute on iOS 27) as a second engine.
-/// The framework owns the tool loop and the prompt format; the app still owns the history, so
-/// every call builds a fresh session from it.
+/// Apple's on-device model as a second engine. The framework owns the tool loop and the prompt
+/// format; the app still owns the history, so every call builds a fresh session from it.
+/// Only the on-device model is used: Apple's Private Cloud Compute model is deliberately left out.
 enum AppleEngine {
-    enum Which: Sendable { case onDevice, cloud }
-
     /// nil when usable; otherwise a short plain-language reason.
-    static func unavailableReason(_ which: Which) -> String? {
+    static func unavailableReason() -> String? {
         #if canImport(FoundationModels)
-        switch which {
-        case .onDevice:
-            guard #available(iOS 26.0, macOS 26.0, *) else { return "Needs iOS 26." }
-            guard case .unavailable(let why) = SystemLanguageModel.default.availability else { return nil }
-            switch why {
-            case .deviceNotEligible: return "This iPhone does not support Apple Intelligence."
-            case .appleIntelligenceNotEnabled: return "Apple Intelligence is turned off in Settings."
-            case .modelNotReady: return "The model is still downloading."
-            @unknown default: return "Apple Intelligence is not available right now."
-            }
-        case .cloud:
-            guard #available(iOS 27.0, macOS 27.0, *) else { return "Needs iOS 27." }
-            guard cloudEntitled else { return "This build is not approved for Private Cloud Compute. Apple grants that access per developer account, on request." }
-            guard case .unavailable(let why) = PrivateCloudComputeLanguageModel().availability else { return nil }
-            switch why {
-            case .deviceNotEligible: return "This iPhone does not support Apple Intelligence."
-            case .systemNotReady: return "Apple Intelligence is not ready yet. Check that it is turned on in Settings."
-            @unknown default: return "Private Cloud Compute is not available right now."
-            }
+        guard #available(iOS 26.0, macOS 26.0, *) else { return "Needs iOS 26." }
+        guard case .unavailable(let why) = SystemLanguageModel.default.availability else { return nil }
+        switch why {
+        case .deviceNotEligible: return "This iPhone does not support Apple Intelligence."
+        case .appleIntelligenceNotEnabled: return "Apple Intelligence is turned off in Settings."
+        case .modelNotReady: return "The model is still downloading."
+        @unknown default: return "Apple Intelligence is not available right now."
         }
         #else
         return "Apple Intelligence is not available on this device."
         #endif
     }
 
-    /// Without Apple's managed entitlement the framework stops the app (a fatal error, not a thrown one)
-    /// on the first request, so look for it in the provisioning profile the build was signed with.
-    private static let cloudEntitled: Bool = {
-        guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"), let d = try? Data(contentsOf: url) else { return false }
-        return d.range(of: Data("com.apple.developer.private-cloud-compute".utf8)) != nil
-    }()
-
     /// Context window in tokens (0 if unknown).
-    static func contextSize(_ which: Which) async -> Int {
+    static func contextSize() -> Int {
         #if canImport(FoundationModels)
-        switch which {
-        case .onDevice:
-            if #available(iOS 26.0, macOS 26.0, *) { return SystemLanguageModel.default.contextSize }
-        case .cloud:
-            if #available(iOS 27.0, macOS 27.0, *) { return (try? await PrivateCloudComputeLanguageModel().contextSize) ?? 0 }
-        }
+        if #available(iOS 26.0, macOS 26.0, *) { return SystemLanguageModel.default.contextSize }
         #endif
         return 0
     }
 
-    static func respond(_ which: Which, system: String, history: [Message], prompt: Message, images: [Data], tools: [ToolSpec],
+    static func respond(system: String, history: [Message], prompt: Message, images: [Data], tools: [ToolSpec],
                         params: SamplingParams,
                         runTool: @escaping @Sendable (ToolCall) async -> String,
                         onText: @escaping @Sendable (String) -> Void) async throws -> GenStats {
-        if let why = unavailableReason(which) { throw EngineError.loadFailed(why) }
+        if let why = unavailableReason() { throw EngineError.loadFailed(why) }
         #if canImport(FoundationModels)
         if #available(iOS 26.0, macOS 26.0, *) {
-            return try await run(which, system: system, history: history, prompt: prompt, images: images, tools: tools,
+            return try await run(system: system, history: history, prompt: prompt, images: images, tools: tools,
                                  params: params, runTool: runTool, onText: onText)
         }
         #endif
@@ -212,21 +186,21 @@ extension AppleEngine {
         return (img, (props?[kCGImagePropertyOrientation] as? UInt32).flatMap(CGImagePropertyOrientation.init(rawValue:)))
     }
 
-    fileprivate static func run(_ which: Which, system: String, history: [Message], prompt: Message, images: [Data], tools: [ToolSpec],
+    fileprivate static func run(system: String, history: [Message], prompt: Message, images: [Data], tools: [ToolSpec],
                                 params: SamplingParams,
                                 runTool: @escaping @Sendable (ToolCall) async -> String,
                                 onText: @escaping @Sendable (String) -> Void) async throws -> GenStats {
         let state = TurnState()
-        let ctx = await contextSize(which)
-        let device = which == .onDevice ? SystemLanguageModel.default : nil
+        let ctx = contextSize()
+        let device = SystemLanguageModel.default
         var kept: [AppleTool] = []
         do { kept = try tools.map { try AppleTool($0, state: state, run: runTool) } }
         catch { throw EngineError.loadFailed("a tool has a definition Apple's model cannot use (\(error.localizedDescription))") }
 
-        // Only the on-device model can count tokens (iOS 26.4); otherwise go by the JSON size,
+        // The model can count tokens from iOS 26.4; before that go by the JSON size,
         // which measured about two characters per token for tool definitions.
         func count(_ n: Int) async -> Int {
-            if #available(iOS 26.4, macOS 26.4, *), let device, let c = try? await device.tokenCount(for: Array(kept.prefix(n)) as [any Tool]) { return c }
+            if #available(iOS 26.4, macOS 26.4, *), let c = try? await device.tokenCount(for: Array(kept.prefix(n)) as [any Tool]) { return c }
             return tools.prefix(n).reduce(0) { $0 + $1.json.count } / 2
         }
         var toolTokens = kept.isEmpty ? 0 : await count(kept.count)
@@ -241,20 +215,13 @@ extension AppleEngine {
             toolTokens = lo == 0 ? 0 : await count(lo)
             engineLog("apple: \(tools.count - lo) tools dropped to fit half of the \(ctx)-token context: " + tools.dropFirst(lo).map(\.name).joined(separator: ", "))
         }
-        engineLog("apple: \(which) context \(ctx), \(kept.count) tools ≈ \(toolTokens) tokens, instructions ≈ \(system.count / 4)")
+        engineLog("apple: context \(ctx), \(kept.count) tools ≈ \(toolTokens) tokens, instructions ≈ \(system.count / 4)")
 
         let t = transcript(system: system, history: history, tools: kept, specs: tools)
-        let session: LanguageModelSession
+        let session = LanguageModelSession(model: device, tools: kept, transcript: t)
         var ask = Prompt(prompt.content)
-        if let device {
-            session = LanguageModelSession(model: device, tools: kept, transcript: t)
-        } else if #available(iOS 27.0, macOS 27.0, *) {
-            session = LanguageModelSession(model: PrivateCloudComputeLanguageModel(), tools: kept, transcript: t)
-        } else {
-            throw EngineError.loadFailed("Needs iOS 27.")
-        }
         if #available(iOS 27.0, macOS 27.0, *), !images.isEmpty {
-            let sees = device?.capabilities.contains(.vision) ?? PrivateCloudComputeLanguageModel().capabilities.contains(.vision)
+            let sees = device.capabilities.contains(.vision)
             let imgs = sees ? images.compactMap(cgImage) : []
             if !imgs.isEmpty {
                 ask = Prompt {
@@ -296,7 +263,7 @@ extension AppleEngine {
         stats.tokens = chars / 4
         if #available(iOS 27.0, macOS 27.0, *) {
             if session.usage.output.totalTokenCount > 0 { stats.tokens = session.usage.output.totalTokenCount }
-        } else if #available(iOS 26.4, macOS 26.4, *), let device, let used = try? await device.tokenCount(for: session.transcript) {
+        } else if #available(iOS 26.4, macOS 26.4, *), let used = try? await device.tokenCount(for: session.transcript) {
             stats.contextUsed = used
         }
         return stats
@@ -317,14 +284,6 @@ extension AppleEngine {
                 case .unsupportedCapability: return .loadFailed("Apple's model cannot handle part of this request (images or tools).")
                 case .timeout: return .loadFailed("Apple's model took too long to answer. Try again.")
                 default: return .loadFailed(e.localizedDescription)
-                }
-            }
-            if let e = error as? PrivateCloudComputeLanguageModel.Error {
-                switch e {
-                case .networkFailure: return .loadFailed("Could not reach Apple's Private Cloud Compute. Check your connection.")
-                case .quotaLimitReached(let q): return .loadFailed("You have reached the Private Cloud Compute usage limit." + retry(q.resetDate))
-                case .serviceUnavailable: return .loadFailed("Private Cloud Compute is unavailable right now. Try again later.")
-                @unknown default: return .loadFailed(e.localizedDescription)
                 }
             }
             if error is SystemLanguageModel.Error { return .loadFailed("The model is still downloading.") }

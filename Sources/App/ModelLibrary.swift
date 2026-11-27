@@ -8,7 +8,19 @@ import CryptoKit
 final class ModelLibrary: ObservableObject {
     static let shared = ModelLibrary()
 
-    private struct Saved: Codable { var models: [ModelRef] = []; var active: String?; var pending: [String: ModelRef] = [:] }
+    private struct Saved: Codable {
+        var models: [ModelRef] = []; var active: String?; var pending: [String: ModelRef] = [:]
+        init() {}
+        init(models: [ModelRef], active: String?, pending: [String: ModelRef]) { self.models = models; self.active = active; self.pending = pending }
+        /// Entries of a kind this version no longer has (the removed off-phone models) are dropped rather than failing the whole file.
+        init(from decoder: Decoder) throws {
+            struct Entry: Decodable { let value: ModelRef?; init(from d: Decoder) { value = try? ModelRef(from: d) } }
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            models = ((try? c.decode([Entry].self, forKey: .models)) ?? []).compactMap(\.value)
+            active = try? c.decodeIfPresent(String.self, forKey: .active)
+            pending = (try? c.decodeIfPresent([String: ModelRef].self, forKey: .pending)) ?? [:]
+        }
+    }
 
     @Published private(set) var models: [ModelRef] = []
     @Published private(set) var activeID: String?
@@ -58,8 +70,8 @@ final class ModelLibrary: ObservableObject {
 
         var out = models.filter { $0.kind != .gguf || ($0.file.map(names.contains) ?? false) }
         // Apple's built-in model needs no download: list it whenever this iPhone offers it
-        out.removeAll { $0.kind == .apple && AppleEngine.unavailableReason(.onDevice) != nil }
-        if AppleEngine.unavailableReason(.onDevice) == nil, !out.contains(where: { $0.kind == .apple }) {
+        out.removeAll { $0.kind == .apple && AppleEngine.unavailableReason() != nil }
+        if AppleEngine.unavailableReason() == nil, !out.contains(where: { $0.kind == .apple }) {
             out.append(ModelRef(id: "apple", kind: .apple, name: "Apple Intelligence", supportsThinking: false))
         }
         for name in names.sorted() where !projectors.contains(name) && !downloading.contains(name) && !out.contains(where: { $0.file == name }) {
@@ -92,7 +104,7 @@ final class ModelLibrary: ObservableObject {
             for f in [out[i].file, out[i].mmproj].compactMap({ $0 }) { ModelFiles.excludeFromBackup(ModelLibrary.url(f)) }
         }
         if activeID == nil || !out.contains(where: { $0.id == activeID }) {
-            activeID = (out.first { $0.kind == .gguf && $0.format == .bonsai } ?? out.first { $0.onDevice })?.id   // never fall back to a model that leaves the phone
+            activeID = (out.first { $0.kind == .gguf && $0.format == .bonsai } ?? out.first)?.id
         }
         if out != models { models = out }
         save()
@@ -114,7 +126,7 @@ final class ModelLibrary: ObservableObject {
 
     func add(_ m: ModelRef) {
         if let i = models.firstIndex(where: { $0.id == m.id }) { models[i] = m } else { models.append(m) }
-        if activeID == nil, m.onDevice { activeID = m.id }       // an off-phone model is only ever chosen by hand
+        if activeID == nil { activeID = m.id }
         save()
         EngineService.shared.refreshFiles()
     }
@@ -126,25 +138,9 @@ final class ModelLibrary: ObservableObject {
         for f in [m.file, m.mmproj].compactMap({ $0 }) where m.kind == .gguf && !shared.contains(f) {
             try? FileManager.default.removeItem(at: ModelLibrary.url(f))
         }
-        if m.kind == .server { ServerKeys.set(nil, for: m.id) }
         models.removeAll { $0.id == m.id }
         if wasActive { activeID = nil }
         scan()
-    }
-
-    /// A chat server the user runs or rents. Never added or chosen automatically: its chats leave the phone.
-    func saveServer(_ existing: ModelRef?, name: String, url: String, model: String, key: String, tools: Bool) {
-        var m = existing ?? ModelRef(id: "server:" + UUID().uuidString, kind: .server, name: name, supportsThinking: false)
-        m.name = name; m.serverURL = url; m.serverModel = model; m.supportsTools = tools
-        ServerKeys.set(key.isEmpty ? nil : key, for: m.id)
-        if existing == nil { add(m) } else { update(m) }
-    }
-
-    /// Apple's larger model runs in Apple's cloud, so it is only listed when the user asks for it.
-    var cloudEnabled: Bool { models.contains { $0.kind == .appleCloud } }
-    func setCloud(_ on: Bool) {
-        if on, !cloudEnabled { add(ModelRef(id: "apple-cloud", kind: .appleCloud, name: "Apple Private Cloud", supportsThinking: false)) }
-        else if !on, let m = models.first(where: { $0.kind == .appleCloud }) { delete(m) }
     }
 
     /// Starts downloading one file choice of a repository (and its vision file, when it has one).
@@ -215,25 +211,5 @@ final class ModelLibrary: ObservableObject {
         var hasher = SHA256()
         while let chunk = try? h.read(upToCount: 4 << 20), !chunk.isEmpty { hasher.update(data: chunk) }
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
-    }
-}
-
-
-/// API keys for the user's servers, kept in the keychain rather than in models.json.
-enum ServerKeys {
-    private static func query(_ id: String) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "garth.server", kSecAttrAccount as String: id]
-    }
-    static func get(_ id: String) -> String? {
-        var q = query(id); q[kSecReturnData as String] = true
-        var out: AnyObject?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
-        return String(data: d, encoding: .utf8)
-    }
-    static func set(_ key: String?, for id: String) {
-        SecItemDelete(query(id) as CFDictionary)
-        guard let key, !key.isEmpty else { return }
-        var q = query(id); q[kSecValueData as String] = Data(key.utf8); q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(q as CFDictionary, nil)
     }
 }

@@ -41,11 +41,6 @@
 	<true/>
 	<key>NSAlarmKitUsageDescription</key>
 	<string>Garth can set alarms and timers when you ask.</string>
-	<key>NSAppTransportSecurity</key>
-	<dict>
-		<key>NSAllowsLocalNetworking</key>
-		<true/>
-	</dict>
 	<key>NSAppleMusicUsageDescription</key>
 	<string>Garth can play music from your library when you ask.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
@@ -58,8 +53,6 @@
 	<string>Garth can read your steps, sleep, heart rate and workouts when you ask. Nothing leaves this iPhone.</string>
 	<key>NSHomeKitUsageDescription</key>
 	<string>Garth can check and control your Home devices when you ask.</string>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>Garth connects to a chat server on your network only if you add one in Models.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Garth can use your city when you ask about things nearby.</string>
 	<key>NSMicrophoneUsageDescription</key>

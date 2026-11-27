@@ -262,14 +262,13 @@ struct ChatView: View {
         Menu {
             Picker("Model", selection: Binding(get: { library.activeID ?? "" }, set: { library.setActive($0) })) {
                 ForEach(library.installed) { m in
-                    if m.kind == .server { Label(m.name, systemImage: "cloud").tag(m.id) } else { Text(m.name).tag(m.id) }   // Apple's cloud model says so in its name
+                    Text(m.name).tag(m.id)
                 }
             }
             Divider()
             Button { showSetup = true } label: { Label("Models…", systemImage: "square.stack.3d.up") }
         } label: {
             HStack(spacing: 4) {
-                if library.active?.kind == .server { Image(systemName: "cloud").font(.caption).foregroundStyle(.secondary).accessibilityLabel("Off this iPhone") }
                 Text(library.active?.name ?? "No model").font(.headline).lineLimit(1)
                 Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
             }.foregroundStyle(.primary)

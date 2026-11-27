@@ -13,7 +13,6 @@ enum EngineError: Error, CustomStringConvertible {
     case notLoaded, loadFailed(String), decodeFailed(Int32), cancelled
     case contextOverflow(needed: Int, size: Int)
     case vision(String)
-    case server(String)
     var description: String {
         switch self {
         case .notLoaded: return "The model is not loaded."
@@ -22,7 +21,6 @@ enum EngineError: Error, CustomStringConvertible {
         case .cancelled: return "Stopped."
         case .contextOverflow(let n, let s): return "The conversation (\(n) tokens) no longer fits in the \(s)-token context."
         case .vision(let m): return "Image input failed: \(m)"
-        case .server(let m): return m
         }
     }
 }

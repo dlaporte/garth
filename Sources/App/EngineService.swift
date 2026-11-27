@@ -79,7 +79,7 @@ final class EngineService: ObservableObject {
         if EngineService.mock { return }
         if let t = loadTask { _ = try? await t.value }
         guard let m = library.active else { state = .missingModel; throw EngineError.loadFailed("no model is installed yet") }
-        guard m.kind == .gguf else {            // Apple and server models need no local load; give the memory back
+        guard m.kind == .gguf else {            // Apple's model needs no local load; give the memory back
             if loadedModelID != nil { unload() }
             return
         }
