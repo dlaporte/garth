@@ -110,7 +110,8 @@ struct SettingsView: View {
                         .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).font(.footnote)
                         .onSubmit { if let u = app.settings.profilesURL { Task { await library.loadRemoteProfiles(from: u) } } }
                 } header: { Text("General") } footer: {
-                    Text("Garth \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0") · No account, no analytics. Chats are stored only on this iPhone.")
+                    Text("Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""))")
+                        .frame(maxWidth: .infinity).padding(.top, 12)
                 }
             }
             .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
