@@ -241,7 +241,7 @@ struct ChatView: View {
                 if session.trimmedCount > 0 { Chip(icon: "scissors", text: "Trimmed", on: false).accessibilityLabel("Older messages trimmed from context") }
                 Spacer()
                 if let s = session.messages.last(where: { $0.stats != nil })?.stats {
-                    Text(s.contextSize > 0 ? "\(s.contextUsed)/\(s.contextSize)" : "\(s.contextUsed) tokens").font(.caption2.monospacedDigit()).foregroundStyle(.tertiary)
+                    ContextGauge(used: s.contextUsed, size: s.contextSize)
                 }
             }
         }
@@ -367,6 +367,32 @@ struct ChatView: View {
             notice = "That document is longer than the context window, so only the beginning was attached. A larger context size in Settings fits more."
         }
         pending.append(Attachment(kind: .document, name: name, text: text))
+    }
+}
+
+/// How full the context window is: a small ring and a percentage, turning orange when it is nearly full.
+struct ContextGauge: View {
+    let used: Int
+    let size: Int
+
+    var body: some View {
+        let fraction = size > 0 ? min(1, Double(used) / Double(size)) : 0
+        let tint: Color = fraction >= 0.85 ? .orange : .secondary
+        HStack(spacing: 5) {
+            if size > 0 {
+                ZStack {
+                    Circle().stroke(Color.secondary.opacity(0.22), lineWidth: 2.5)
+                    Circle().trim(from: 0, to: fraction).stroke(tint, style: StrokeStyle(lineWidth: 2.5, lineCap: .round)).rotationEffect(.degrees(-90))
+                }
+                .frame(width: 13, height: 13)
+                Text("\(Int((fraction * 100).rounded()))%")
+            } else {
+                Text(used >= 1000 ? String(format: "%.1fK", Double(used) / 1000) : "\(used)")     // Apple's model before it reports a window
+            }
+        }
+        .font(.caption2.weight(.medium).monospacedDigit()).foregroundStyle(tint)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(size > 0 ? "Context \(Int((fraction * 100).rounded())) percent full, \(used) of \(size) tokens" : "\(used) tokens used")
     }
 }
 
