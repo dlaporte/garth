@@ -330,7 +330,7 @@ final class DiscoverModel: ObservableObject {
                     // what is trending is mostly too big for a phone; the most-downloaded list adds the small, proven ones
                     let popular = (try? await HFClient.search("", limit: 25, sort: "downloads")) ?? []
                     repos += popular.filter { p in !repos.contains { $0.id == p.id } }
-                    // the model this app was built around always leads the suggestions
+                    // the app's own suggestions are always among the candidates
                     for id in ModelLibrary.recommended where !repos.contains(where: { $0.id == id }) {
                         if let r = try? await HFClient.repo(id) { cache[id] = r; repos.insert(r, at: 0) }
                     }

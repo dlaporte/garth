@@ -20,7 +20,18 @@ enum EngineError: Error, CustomStringConvertible {
     }
 }
 
-func engineLog(_ s: String) { print("GARTH " + s); fflush(stdout) }
+/// Diagnostic lines for the console. They can quote chat text, so a release build stays silent unless asked (GARTH_VERBOSE).
+func engineLog(_ s: @autoclosure () -> String) {
+    guard engineLogEnabled else { return }
+    print("GARTH " + s()); fflush(stdout)
+}
+private let engineLogEnabled: Bool = {
+    #if DEBUG
+    return true
+    #else
+    return ProcessInfo.processInfo.environment["GARTH_VERBOSE"] != nil
+    #endif
+}()
 
 /// Thin, single-threaded wrapper over PrismML's llama.cpp build. Call from one serial queue.
 ///

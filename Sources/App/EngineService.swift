@@ -260,6 +260,8 @@ final class EngineService: ObservableObject {
         } else {
             reply += "Here is a **ternary** weight in a nutshell:\n\n1. Every weight is `-1`, `0` or `+1`.\n2. That is about *1.58 bits* each.\n\n```swift\nlet trits: [Int8] = [-1, 0, 1]\nprint(trits.map { $0 * 2 })\n```\n\n| Packing | Bits |\n|---|---|\n| PTQ1_0 | 1.76 |\n| Q2_0 | 2.0 |\n\n> Running in the simulator with a mock engine."
         }
+        // test hook for screenshots: answer with this text (a reply the real model gave), after any thinking
+        if let scripted = ProcessInfo.processInfo.environment["GARTH_MOCK_REPLY"] { reply = (thinking ? "The user asked a clear question; answer it directly.\n</think>\n\n" : "") + scripted }
         for i in 1...5 { try await Task.sleep(nanoseconds: 40_000_000); onProgress(Double(i) / 5) }
         var n = 0
         var chunk = ""

@@ -35,7 +35,7 @@ Needs Xcode 27 and `xcodegen`. Set your own `DEVELOPMENT_TEAM` and bundle identi
     xcrun devicectl device install app --device <DEVICE-UDID> build/Build/Products/Debug-iphoneos/Garth.app
 
 Model files live in the app's Documents folder (Files > On My iPhone > Garth). Copy them with
-`xcrun devicectl device copy to --domain-type appDataContainer --domain-identifier local.bonsai.x7k2q ...`
+`xcrun devicectl device copy to --domain-type appDataContainer --domain-identifier org.davidlaporte.garth ...`
 or download them in the app (the model menu > Models…).
 
 ## Tests

@@ -104,6 +104,9 @@ struct SettingsView: View {
                         if let e = downloads.errors[Titler.file] { Text(e).font(.footnote).foregroundStyle(.secondary) }
                         Button("Download titling model (\(ModelRef.sizeText(Titler.bytes)))") { Titler.shared.fetchIfNeeded() }
                     }
+                    Link("Privacy policy", destination: URL(string: "https://davidlaporte.org/garth/privacy/")!)
+                    Link("Support", destination: URL(string: "https://davidlaporte.org/garth/support/")!)
+                    NavigationLink("Acknowledgements") { AcknowledgementsView() }
                     Button("Delete all chats", role: .destructive) { confirmDelete = true }
                     TextField("Model fixes list (optional https link)", text: Binding(get: { app.settings.profilesURL ?? "" }, set: { app.settings.profilesURL = $0.isEmpty ? nil : $0 }))
                         .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).font(.footnote)
@@ -196,5 +199,44 @@ struct PersonaEditor: View {
                 }
             }
         }
+    }
+}
+
+/// Credits and licence notices for what Garth is built on.
+struct AcknowledgementsView: View {
+    private static let mit = """
+    Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated \
+    documentation files (the "Software"), to deal in the Software without restriction, including without limitation \
+    the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and \
+    to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all copies or substantial portions of \
+    the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO \
+    THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE \
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF \
+    CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS \
+    IN THE SOFTWARE.
+    """
+
+    var body: some View {
+        List {
+            Section("Models") {
+                Text("Created using Bonsai by Prism ML. Ternary Bonsai 2.5 27B is copyright Prism ML, Inc. and is built from Qwen3.8-27B, copyright Alibaba Cloud. Both are available under the Apache License 2.0.")
+                Text("Chat titles are written by SmolLM2 360M Instruct, by Hugging Face, available under the Apache License 2.0.")
+                Text("Other models you download come from their publishers on Hugging Face under their own licences, shown on each model's page there.")
+            }
+            Section("Software") {
+                Text("llama.cpp. Copyright (c) 2023-2026 The ggml authors. MIT License.")
+                Text("JSON for Modern C++. Copyright (c) 2013-2025 Niels Lohmann. MIT License.")
+                Text(AcknowledgementsView.mit).font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
+                Link("Apache License 2.0", destination: URL(string: "https://www.apache.org/licenses/LICENSE-2.0")!)
+            }
+        }
+        .font(.footnote)
+        .navigationTitle("Acknowledgements").navigationBarTitleDisplayMode(.inline)
     }
 }

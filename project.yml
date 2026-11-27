@@ -30,13 +30,13 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         ITSAppUsesNonExemptEncryption: false
         CFBundleURLTypes:
-          - CFBundleURLName: local.bonsai.x7k2q
+          - CFBundleURLName: org.davidlaporte.garth
             CFBundleURLSchemes: [garth]
         UIApplicationShortcutItems:
-          - UIApplicationShortcutItemType: local.bonsai.x7k2q.new
+          - UIApplicationShortcutItemType: org.davidlaporte.garth.new
             UIApplicationShortcutItemTitle: New Chat
             UIApplicationShortcutItemIconSymbolName: square.and.pencil
-          - UIApplicationShortcutItemType: local.bonsai.x7k2q.voice
+          - UIApplicationShortcutItemType: org.davidlaporte.garth.voice
             UIApplicationShortcutItemTitle: Voice Mode
             UIApplicationShortcutItemIconSymbolName: waveform
         NSCameraUsageDescription: Take a photo to ask Garth about it.
@@ -47,15 +47,16 @@ targets:
         NSCalendarsFullAccessUsageDescription: Garth can read and add calendar events when you ask.
         NSRemindersFullAccessUsageDescription: Garth can read and create reminders when you ask.
         NSContactsUsageDescription: Garth can look up a contact when you ask about a person.
-        NSHomeKitUsageDescription: Garth can check and control your Home devices when you ask.
-        NSHealthShareUsageDescription: Garth can read your steps, sleep, heart rate and workouts when you ask. Nothing leaves this iPhone.
+        # Home and Health tools (see the entitlements above) also need these two, left out while the tools are not built:
+        # NSHomeKitUsageDescription: Garth can check and control your Home devices when you ask.
+        # NSHealthShareUsageDescription: Garth can read your steps, sleep, heart rate and workouts when you ask. Nothing leaves this iPhone.
         NSAlarmKitUsageDescription: Garth can set alarms and timers when you ask.
         NSAppleMusicUsageDescription: Garth can play music from your library when you ask.
         LSApplicationQueriesSchemes: [shortcuts]
         NSLocationWhenInUseUsageDescription: Garth can use your city when you ask about things nearby.
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: local.bonsai.x7k2q
+        PRODUCT_BUNDLE_IDENTIFIER: org.davidlaporte.garth
         DEVELOPMENT_TEAM: YOUR_TEAM_ID
         CODE_SIGN_STYLE: Automatic
         SWIFT_VERSION: "5.0"
@@ -77,7 +78,7 @@ targets:
       - target: Garth
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: local.bonsai.x7k2q.uitests
+        PRODUCT_BUNDLE_IDENTIFIER: org.davidlaporte.garth.uitests
         DEVELOPMENT_TEAM: YOUR_TEAM_ID
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_VERSION: "5.0"

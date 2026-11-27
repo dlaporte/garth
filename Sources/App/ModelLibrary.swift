@@ -235,7 +235,10 @@ final class ModelLibrary: ObservableObject {
     }
 
     /// Always offered first in Discover.
-    nonisolated static let recommended = ["prism-ml/Ternary-Bonsai-2.5-27B-GGUF"]
+    /// Bonsai is the model the app was built around; the others make sure every iPhone is offered something that
+    /// fits it (Discover ranks by fit and hides what will not run), from 8 GB phones down to 4 GB ones.
+    nonisolated static let recommended = ["prism-ml/Ternary-Bonsai-2.5-27B-GGUF", "unsloth/gemma-3-4b-it-GGUF", "unsloth/Qwen3-4B-GGUF",
+                                          "unsloth/Qwen3-1.7B-GGUF", "unsloth/gemma-3-1b-it-GGUF"]
 
     /// Fixes that ship with the app. A remote list can extend these without an update (Settings > Models).
     static let builtInProfiles: [ModelProfile] = [
