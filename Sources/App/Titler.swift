@@ -38,7 +38,7 @@ final class Titler {
                     if !engine.isLoaded { try engine.load(path: path); engineLog("titler loaded, footprint \(footprintMB()) MB") }
                     let t0 = Date()
                     let t = try engine.title(question: question, reply: reply)
-                    engineLog(String(format: "titler: %@ (%.1fs)", t ?? "(unusable)", Date().timeIntervalSince(t0)))
+                    engineLog(String(format: "titler: %@ (%.1fs)", t ?? "(unusable: \(engine.lastRaw.prefix(60)))", Date().timeIntervalSince(t0)))
                     k.resume(returning: t)
                 } catch {
                     engineLog("titler failed: \(error)")

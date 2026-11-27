@@ -17,8 +17,12 @@ final class TitleEngine {
 
     func unload() { template = nil; engine.unload() }
 
+    private(set) var lastRaw = ""       // for the log, when an answer is rejected
+
     func title(question: String, reply: String) throws -> String? {
         guard let template else { throw EngineError.notLoaded }
+        // A greeting has nothing to name; the caller asks again after a later exchange.
+        if question.count < 15 && question.split(separator: " ").count < 3 { lastRaw = "too short to title"; return nil }
         // Worked examples as earlier turns: a model this small copies a pattern far better than it follows a rule.
         var msgs: [Message] = []
         for (q, r, t) in TitleEngine.examples {
@@ -30,8 +34,10 @@ final class TitleEngine {
         var out = ""
         var p = SamplingParams(); p.temperature = 0.2; p.maxTokens = 16
         _ = try engine.generate(prompt: a.prompt, images: [], addSpecial: true, stops: a.stops + ["\n"], params: p, onProgress: { _ in }, onPiece: { out += $0 })
+        lastRaw = out
         // A model this small sometimes just repeats the conversation; that is not a title.
         guard let t = TitleEngine.clean(out), t.split(separator: " ").count <= 8,
+              !t.contains(". "), !t.contains("?"), !t.contains("!"),          // a sentence, not a title
               !reply.lowercased().hasPrefix(t.lowercased()), !question.lowercased().hasPrefix(t.lowercased()) else { return nil }
         return t
     }

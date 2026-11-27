@@ -94,12 +94,22 @@ final class ChatSession: ObservableObject, Identifiable {
     /// may stay (`AppModel.titleDrafts` catches up later). A title the user typed is never touched.
     @discardableResult
     func retitle() async -> Bool {
+        // The latest exchange, not the first: a chat that opens with "Hi" has nothing to name until later.
         guard meta.titleIsDraft == true, !temporary, !EngineService.mock,
-              let q = messages.first(where: { $0.role == .user })?.content, !q.isEmpty,
-              let a = messages.first(where: { $0.role == .assistant && !$0.content.isEmpty })?.content else { return false }
-        var title = await Titler.shared.title(question: q, reply: a)
-        if title == nil { title = await AppleEngine.title(question: q, reply: a) }
-        guard let title, meta.titleIsDraft == true, !temporary else { return false }
+              let q = messages.last(where: { $0.role == .user && !$0.content.isEmpty })?.content,
+              let a = messages.last(where: { $0.role == .assistant && !$0.content.isEmpty })?.content else { return false }
+        var title: String?
+        if Titler.shared.ready {
+            title = await Titler.shared.title(question: q, reply: a)
+        } else if engine.loadedModelID == nil, engine.state != .loading {
+            // Apple's model beside a loaded model fails at best and gets the app killed at worst.
+            title = await AppleEngine.title(question: q, reply: a)
+        }
+        guard meta.titleIsDraft == true, !temporary else { return false }
+        guard let title else {
+            if messages.count >= 12 { meta.titleIsDraft = nil; saveQuietly() }   // the first words will do
+            return false
+        }
         meta.title = title
         meta.titleIsDraft = nil
         saveQuietly()
