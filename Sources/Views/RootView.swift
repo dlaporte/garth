@@ -35,7 +35,7 @@ struct RootView: View {
                 Sidebar(current: current?.id, select: { open($0) }, newChat: { open(app.newChat(persona: $0)) },
                         newTemporary: { let m = app.newChat(); app.session(for: m).temporary = true; open(m) })
                     .frame(width: width)
-                    .background(Color(.systemBackground).ignoresSafeArea())
+                    .background(Color(.secondarySystemBackground).ignoresSafeArea())   // lifts the drawer off the chat screen's black
                     .offset(x: -width * (1 - shown))
                     .accessibilityHidden(!drawerOpen)
             }
@@ -111,12 +111,6 @@ private struct Sidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
-                GarthMark(size: 36)
-                Text("Garth").font(.title2.bold())
-                Spacer()
-            }.padding(.horizontal, 16).padding(.top, 10)
-
-            HStack(spacing: 10) {
                 Menu {
                     Section("New chat as") {
                         ForEach(app.personas) { p in Button { newChat(p.id) } label: { Label(p.name, systemImage: p.symbol) } }
@@ -124,7 +118,7 @@ private struct Sidebar: View {
                     Button { newTemporary() } label: { Label("Temporary Chat (not saved)", systemImage: "eye.slash") }
                 } label: {
                     Image(systemName: "square.and.pencil").font(.system(size: 18, weight: .medium)).foregroundStyle(Theme.accent)
-                        .frame(width: 40, height: 40).background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+                        .frame(width: 40, height: 40).background(Color(.tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
                 } primaryAction: { newChat(nil) }
                 .accessibilityLabel("New chat").accessibilityIdentifier("DrawerNewChat")
 
@@ -134,7 +128,7 @@ private struct Sidebar: View {
                     if !search.isEmpty { Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }.foregroundStyle(.tertiary) }
                 }
                 .padding(.horizontal, 12).frame(height: 40)
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+                .background(Color(.tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
             }
             .padding(.horizontal, 16).padding(.top, 14)
 
