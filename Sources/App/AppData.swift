@@ -224,13 +224,18 @@ final class AppModel: ObservableObject {
         let env = ProcessInfo.processInfo.environment
         if let repo = env["GARTH_DOWNLOAD"] {                    // test hook: fetch a repository's best-fit file
             Task {
-                guard let r = try? await HFClient.repo(repo), let pick = DiscoverModel.best(r) else { engineLog("download: could not resolve \(repo)"); return }
-                engineLog("download: \(repo) -> \(pick.0.model.name) \(pick.1.level.rawValue) ctx \(pick.1.context) est \(pick.1.totalBytes >> 20) MB, vision \(pick.0.mmproj?.name ?? "none")")
+                guard let r = try? await HFClient.repo(repo) else { engineLog("download: could not resolve \(repo)"); return }
+                // GARTH_DOWNLOAD_FILE names one file of the repository instead of the best-fit one
+                let named = env["GARTH_DOWNLOAD_FILE"].flatMap { want in HFClient.choices(r).first { ($0.model.name as NSString).lastPathComponent == want } }
+                    .map { c in (c, Device.fit(file: c.model.name, bytes: c.model.size, mmproj: c.mmproj?.size ?? 0, trained: r.contextLength, params: r.parameterCount)) }
+                guard let pick = env["GARTH_DOWNLOAD_FILE"] == nil ? DiscoverModel.best(r) : named else { engineLog("download: could not resolve \(repo)"); return }
+                engineLog("download: \(repo)@\(r.revision ?? "?") -> \(pick.0.model.name) sha256 \(pick.0.model.sha256 ?? "?") \(pick.1.level.rawValue) ctx \(pick.1.context) est \(pick.1.totalBytes >> 20) MB, vision \(pick.0.mmproj?.name ?? "none")")
                 library.download(pick.0, repo: r)
             }
         }
         if let gone = env["GARTH_DELETE_MODEL"]?.lowercased(), let m = library.models.first(where: { $0.id.lowercased().contains(gone) }) { library.delete(m) }
         pendingAsk = env["GARTH_ASK"]   // test hook
+        if env["GARTH_AWAKE"] != nil { DispatchQueue.main.async { UIApplication.shared.isIdleTimerDisabled = true } }   // test hook: long unattended runs
         if env["GARTH_TOOLS"] == "1" { settings.toolsEnabled = true }
         if let t = env["GARTH_DELETE_CHATS"] {      // test hook: remove chats whose title starts with any of these (| separated)
             let gone = { (c: ConversationMeta) in t.split(separator: "|").contains { c.title.hasPrefix($0) } }

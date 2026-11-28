@@ -138,7 +138,7 @@ final class ChatSession: ObservableObject, Identifiable {
         speakStream = speak
         Speaker.shared.muted = false
         if speak { Speaker.shared.beginStream(settings: settings) }
-        defer { if speak { speakStream = false; Speaker.shared.endStream() } }
+        defer { if speak { speakStream = false; Speaker.shared.endStream() }; engineLog("turn finished") }
         do {
             phase = "Loading model…"
             try await engine.ensureLoaded()
@@ -294,7 +294,7 @@ final class ChatSession: ObservableObject, Identifiable {
         return tm
     }
 
-    private func fail(_ msg: String) { error = msg }
+    private func fail(_ msg: String) { error = msg; engineLog("failed: " + msg) }
 
     /// Generates into messages[index], shrinking the window and retrying if the context overflows.
     private func generateInto(index: Int, system: String, tools: [ToolSpec], think: ThinkMode, params: SamplingParams) async throws -> GenStats {

@@ -43,7 +43,7 @@ struct RootView: View {
         .tint(Theme.accent)
         .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(isPresented: $showModels) { ModelsView() }
-        .onAppear { if current == nil { let m = app.newChat(); current = m; app.deleteEmptyChats(except: m.id) } }
+        .onAppear { if current == nil { let m = app.newChat(temporary: ProcessInfo.processInfo.environment["GARTH_TEMP"] != nil); current = m; app.deleteEmptyChats(except: m.id) } }
         .onReceive(NotificationCenter.default.publisher(for: .garthNewChat)) { _ in open(app.newChat()) }
         .onChange(of: app.pendingAsk) { _, q in if q != nil { open(app.newChat()) } }
         .onChange(of: app.pendingDraft) { _, q in if q != nil { open(app.newChat()) } }
