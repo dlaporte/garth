@@ -300,11 +300,8 @@ struct ModelOptionsView: View {
                                     Text("\(c.size / 1024)K tokens" + (c.size > auto && c.level == .tight ? " · tight" : "")).tag(c.size)
                                 }
                             }
-                            if let chosen = m.context, chosen != auto {
-                                Button("Restore the recommended \(auto / 1024)K") { var c = m; c.context = nil; library.update(c) }
-                            }
                         } footer: {
-                            Text("Recommended is \(auto / 1024)K for this model on this iPhone: the largest window Garth is confident will stay stable. A larger window remembers more of the conversation and uses more memory; only sizes this model was trained for and that should fit are listed. Above the recommended size, and above all on one marked tight, iOS may close Garth in a long chat. The model reloads on the next message.")
+                            Text("A larger window remembers more of the conversation but uses more memory, and iOS may close Garth. Recommended is the safe choice.")
                         }
                     }
                     if bonsai {
