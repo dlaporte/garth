@@ -25,7 +25,11 @@ struct SettingsView: View {
                             Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
                         }
                     }.foregroundStyle(.primary)
-                    if engine.memoryMB > 0 { LabeledContent("Memory in use", value: "\(engine.memoryMB) MB of 6,144 MB") }
+                    if engine.memoryMB > 0 {
+                        // the limit is asked of this iPhone, not assumed: what the app holds plus what iOS will still grant it
+                        let left = Int(os_proc_available_memory() >> 20)
+                        LabeledContent("Memory in use", value: left > 0 ? "\(engine.memoryMB.formatted()) MB of \((engine.memoryMB + left).formatted()) MB" : "\(engine.memoryMB.formatted()) MB")
+                    }
                     if engine.state == .ready && !EngineService.mock { Button("Unload model from memory") { engine.unload() }.disabled(app.anyGenerating) }
                 } header: { Text("Model") } footer: {
                     Text("Temperature and context window are set for each model: open Models and tap a model's options button.")

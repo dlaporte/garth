@@ -19,6 +19,9 @@ struct garth_chat {
     common_chat_parser_params parser;   // from the most recent apply
     std::string                         grammar;        // the tool-call grammar of the most recent apply, if it is a lazy one
     std::vector<common_grammar_trigger> triggers;
+    std::string               think_start;        // the reasoning tags of the most recent apply, and whether its prompt
+    std::vector<std::string>  think_ends;         // ends inside an open reasoning block
+    bool                      think_open = false;
 };
 
 static char * to_c(const common_json & j) {
@@ -71,7 +74,47 @@ struct guarded_grammar {
     llama_sampler *     inner;
     const llama_vocab * vocab;
     bool                failed = false;
+    // The grammar is kept away from the model's reasoning: a call tag merely mentioned there would switch it on.
+    std::string              think_start;
+    std::vector<std::string> think_ends;
+    bool                     think_open = false;   // how the turn starts
+    bool                     holding    = false;   // inside reasoning right now
+    std::string              tail;                 // the latest output, to spot the tags across token boundaries
 };
+
+// Follows the reasoning tags. True when this token belongs to the reasoning (or closes it) and the grammar must not see it.
+static bool guarded_hold(guarded_grammar * g, llama_token token) {
+    if (g->think_start.empty() && !g->think_open) {
+        return false;
+    }
+    char buf[256];
+    int  n = llama_token_to_piece(g->vocab, token, buf, sizeof(buf), 0, true);
+    if (n > 0) {
+        g->tail.append(buf, n);
+    }
+    if (g->holding) {
+        for (const auto & e : g->think_ends) {
+            if (!e.empty() && g->tail.find(e) != std::string::npos) {
+                g->holding = false;
+                g->tail.clear();
+                break;
+            }
+        }
+        if (g->tail.size() > 256) {
+            g->tail.erase(0, g->tail.size() - 128);
+        }
+        return true;
+    }
+    if (!g->think_start.empty() && g->tail.find(g->think_start) != std::string::npos) {
+        g->holding = true;
+        g->tail.clear();
+        return true;
+    }
+    if (g->tail.size() > 256) {
+        g->tail.erase(0, g->tail.size() - 128);
+    }
+    return false;
+}
 
 static const char * guarded_name(const llama_sampler *) {
     return "garth-grammar";
@@ -82,6 +125,9 @@ static void guarded_accept(llama_sampler * smpl, llama_token token) {
     if (g->failed || llama_vocab_is_eog(g->vocab, token)) {
         return;   // the turn ends with that token whatever the grammar thinks of it
     }
+    if (guarded_hold(g, token)) {
+        return;
+    }
     try {
         llama_sampler_accept(g->inner, token);
     } catch (...) {
@@ -91,7 +137,7 @@ static void guarded_accept(llama_sampler * smpl, llama_token token) {
 
 static void guarded_apply(llama_sampler * smpl, llama_token_data_array * cur_p) {
     auto * g = (guarded_grammar *) smpl->ctx;
-    if (g->failed) {
+    if (g->failed || g->holding) {
         return;
     }
     try {
@@ -105,7 +151,9 @@ static void guarded_reset(llama_sampler * smpl) {
     auto * g = (guarded_grammar *) smpl->ctx;
     try {
         llama_sampler_reset(g->inner);
-        g->failed = false;
+        g->failed  = false;
+        g->holding = g->think_open;
+        g->tail.clear();
     } catch (...) {
         g->failed = true;
     }
@@ -234,6 +282,9 @@ GARTH_API char * garth_chat_apply(garth_chat * c, const char * request_json) {
 
         c->grammar  = applied.grammar_lazy ? applied.grammar : "";
         c->triggers = resolved.grammar_triggers;
+        c->think_start = applied.thinking_start_tag;
+        c->think_ends  = applied.thinking_end_tags;
+        c->think_open  = ends_with_trimmed(applied.generation_prompt, applied.thinking_start_tag);
 
         // remember how to parse what the model generates next (the converting constructor leaves the parser out)
         c->parser        = common_chat_parser_params(applied);
@@ -311,7 +362,14 @@ GARTH_API struct llama_sampler * garth_chat_grammar(garth_chat * c) {
         }
         llama_sampler * inner = llama_sampler_init_grammar_lazy_patterns(c->vocab, c->grammar.c_str(), "root", patterns_c.data(),
                                                                          patterns_c.size(), tokens.data(), tokens.size());
-        return inner ? llama_sampler_init(&guarded_iface, new guarded_grammar{ inner, c->vocab }) : nullptr;
+        if (!inner) {
+            return nullptr;
+        }
+        auto * g = new guarded_grammar{ inner, c->vocab };
+        g->think_start = c->think_start;
+        g->think_ends  = c->think_ends;
+        g->think_open  = g->holding = c->think_open;
+        return llama_sampler_init(&guarded_iface, g);
     } catch (...) {
         return nullptr;
     }

@@ -237,6 +237,7 @@ final class AppModel: ObservableObject {
         pendingAsk = env["GARTH_ASK"]   // test hook
         if env["GARTH_AWAKE"] != nil { DispatchQueue.main.async { UIApplication.shared.isIdleTimerDisabled = true } }   // test hook: long unattended runs
         if env["GARTH_TOOLS"] == "1" { settings.toolsEnabled = true }
+        if let t = env["GARTH_THINK"].flatMap(ThinkMode.init(rawValue:)) { settings.think = t }     // test hook: off, low, medium, high
         if let t = env["GARTH_DELETE_CHATS"] {      // test hook: remove chats whose title starts with any of these (| separated)
             let gone = { (c: ConversationMeta) in t.split(separator: "|").contains { c.title.hasPrefix($0) } }
             for c in chats where gone(c) { store.deleteConversation(c.id) }
