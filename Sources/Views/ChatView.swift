@@ -200,7 +200,7 @@ struct ChatView: View {
                         .background(Theme.bubble, in: Circle())
                 }.accessibilityLabel("Add attachment")
                 HStack(alignment: .bottom, spacing: 4) {
-                    TextField(dictation.listening ? "Listening…" : "Message Garth", text: $draft, axis: .vertical)
+                    TextField(dictation.listening ? "Listening…" : "Ask Garth", text: $draft, axis: .vertical)
                         .lineLimit(1...6).focused($focused).padding(.vertical, 8).padding(.leading, 12)
                     Button {
                         if dictation.listening { dictation.stop() } else { typedBeforeDictation = draft.trimmingCharacters(in: .whitespaces); dictation.onSilence = nil; Task { await dictation.start() } }

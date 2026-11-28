@@ -22,7 +22,7 @@ final class StoreScreenshots: XCTestCase {
     }
 
     private func send(_ app: XCUIApplication, _ text: String) {
-        let field = app.textFields["Message Garth"].exists ? app.textFields["Message Garth"] : app.textViews.firstMatch
+        let field = app.textFields["Ask Garth"].exists ? app.textFields["Ask Garth"] : app.textViews.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap(); field.typeText(text)
         app.buttons["Send"].tap()
