@@ -64,6 +64,69 @@ static void put_msg(common_json & j, const common_chat_msg & msg) {
     j["tool_calls"]        = calls;
 }
 
+// The grammar sampler behind a guard. Its accept step throws when a call starts in a way the grammar cannot follow
+// (and aborts on an end-of-turn token it did not expect); an exception crossing into Swift would end the app.
+// After a failure the guard steps aside and the rest of the reply is sampled freely, as it was without a grammar.
+struct guarded_grammar {
+    llama_sampler *     inner;
+    const llama_vocab * vocab;
+    bool                failed = false;
+};
+
+static const char * guarded_name(const llama_sampler *) {
+    return "garth-grammar";
+}
+
+static void guarded_accept(llama_sampler * smpl, llama_token token) {
+    auto * g = (guarded_grammar *) smpl->ctx;
+    if (g->failed || llama_vocab_is_eog(g->vocab, token)) {
+        return;   // the turn ends with that token whatever the grammar thinks of it
+    }
+    try {
+        llama_sampler_accept(g->inner, token);
+    } catch (...) {
+        g->failed = true;
+    }
+}
+
+static void guarded_apply(llama_sampler * smpl, llama_token_data_array * cur_p) {
+    auto * g = (guarded_grammar *) smpl->ctx;
+    if (g->failed) {
+        return;
+    }
+    try {
+        llama_sampler_apply(g->inner, cur_p);
+    } catch (...) {
+        g->failed = true;
+    }
+}
+
+static void guarded_reset(llama_sampler * smpl) {
+    auto * g = (guarded_grammar *) smpl->ctx;
+    try {
+        llama_sampler_reset(g->inner);
+        g->failed = false;
+    } catch (...) {
+        g->failed = true;
+    }
+}
+
+static void guarded_free(llama_sampler * smpl) {
+    auto * g = (guarded_grammar *) smpl->ctx;
+    llama_sampler_free(g->inner);
+    delete g;
+}
+
+static llama_sampler_i guarded_iface = [] {
+    llama_sampler_i i = {};
+    i.name   = guarded_name;
+    i.accept = guarded_accept;
+    i.apply  = guarded_apply;
+    i.reset  = guarded_reset;
+    i.free   = guarded_free;
+    return i;
+}();
+
 extern "C" {
 
 GARTH_API garth_chat * garth_chat_init(const struct llama_model * model, const char * template_override) {
@@ -246,8 +309,9 @@ GARTH_API struct llama_sampler * garth_chat_grammar(garth_chat * c) {
         for (const auto & p : patterns) {
             patterns_c.push_back(p.c_str());
         }
-        return llama_sampler_init_grammar_lazy_patterns(c->vocab, c->grammar.c_str(), "root", patterns_c.data(), patterns_c.size(),
-                                                        tokens.data(), tokens.size());
+        llama_sampler * inner = llama_sampler_init_grammar_lazy_patterns(c->vocab, c->grammar.c_str(), "root", patterns_c.data(),
+                                                                         patterns_c.size(), tokens.data(), tokens.size());
+        return inner ? llama_sampler_init(&guarded_iface, new guarded_grammar{ inner, c->vocab }) : nullptr;
     } catch (...) {
         return nullptr;
     }

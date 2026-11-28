@@ -40,8 +40,43 @@ final class ModelLibrary: ObservableObject {
         let s = ChatStore.shared.load("models.json", as: Saved.self) ?? Saved()
         models = s.models; activeID = s.active; pending = s.pending
         scan(notify: false)       // EngineService reads this library, so it must not be touched while we are still being created
+        reapLoadMarker()
         if let want = ProcessInfo.processInfo.environment["GARTH_MODEL"]?.lowercased(),       // test hook: pick the model by name
            let m = models.first(where: { $0.id.lowercased().contains(want) }) { activeID = m.id; save() }
+    }
+
+    // MARK: what cannot be used
+
+    /// Why a model cannot be loaded at all, in words for the user; nil when nothing is known against it.
+    func blocked(_ m: ModelRef) -> String? {
+        guard m.kind == .gguf else { return nil }
+        if !ModelCatalog.canRun(architecture: m.architecture) {
+            return "this version of Garth cannot run its design (\(m.architecture ?? "unknown")). An update may add it"
+        }
+        if m.loadKilled == true {
+            return "iOS closed Garth the last time it was loading, most likely because it needs more memory than this iPhone can give. Choose it again in Models to try once more, or use a smaller model"
+        }
+        return nil
+    }
+
+    /// A model whose load is under way is named here. If the app is killed before the load ends (iOS does that when
+    /// memory runs out, and no code runs), the name is still there at the next launch. Without this the app would
+    /// load the same model on every launch and be closed every time.
+    private nonisolated static let loadMarker = "load.inFlight"
+    /// Test runs end the app at any moment, which is not a failed load.
+    private nonisolated static let markLoads = ProcessInfo.processInfo.environment["GARTH_ASK"] == nil || ProcessInfo.processInfo.environment["GARTH_LOADGUARD"] != nil
+    nonisolated static func loadStarted(_ id: String) { if markLoads { UserDefaults.standard.set(id, forKey: loadMarker) } }
+    /// Also called when the app leaves the screen: iOS may then end it for reasons that have nothing to do with this model.
+    nonisolated static func loadEnded() { UserDefaults.standard.removeObject(forKey: loadMarker) }
+
+    private func reapLoadMarker() {
+        let staged = ProcessInfo.processInfo.environment["GARTH_LOADKILLED"]       // test hook: as if this model's load had been cut short
+        guard let id = staged ?? UserDefaults.standard.string(forKey: ModelLibrary.loadMarker) else { return }
+        ModelLibrary.loadEnded()
+        guard staged != nil || ModelLibrary.markLoads, let i = models.firstIndex(where: { $0.id == id }) else { return }
+        models[i].loadKilled = true
+        engineLog("model \(id) was loading when the app was last closed: held back")
+        save()
     }
 
     private func save() {
@@ -124,6 +159,8 @@ final class ModelLibrary: ObservableObject {
     var isReplying: () -> Bool = { false }
 
     func setActive(_ id: String) {
+        // choosing a model again is how one that iOS closed while loading gets another try
+        if let i = models.firstIndex(where: { $0.id == id }), models[i].loadKilled == true, !isReplying() { models[i].loadKilled = nil; save() }
         guard id != activeID, !isReplying(), models.contains(where: { $0.id == id }) else { return }
         activeID = id
         save()
@@ -237,8 +274,11 @@ final class ModelLibrary: ObservableObject {
     /// Always offered first in Discover.
     /// Bonsai is the model the app was built around; the others make sure every iPhone is offered something that
     /// fits it (Discover ranks by fit and hides what will not run), from 8 GB phones down to 4 GB ones.
-    nonisolated static let recommended = ["prism-ml/Ternary-Bonsai-2.5-27B-GGUF", "unsloth/gemma-3-4b-it-GGUF", "unsloth/Qwen3-4B-GGUF",
-                                          "unsloth/Qwen3-1.7B-GGUF", "unsloth/gemma-3-1b-it-GGUF"]
+    nonisolated static let recommended: [String] = {
+        var out = ["prism-ml/Ternary-Bonsai-2.5-27B-GGUF"]
+        for v in ModelCatalog.verified where !out.contains(v.repo) { out.append(v.repo) }       // every tested model is a candidate
+        return out
+    }()
 
     /// Fixes that ship with the app. A remote list can extend these without an update (Settings > Models).
     static let builtInProfiles: [ModelProfile] = [

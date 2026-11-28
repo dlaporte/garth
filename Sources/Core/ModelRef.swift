@@ -62,6 +62,7 @@ struct ModelRef: Codable, Identifiable, Equatable, Hashable {
     var recommended: ModelSampling?     // what the model's publisher suggests, fetched from Hugging Face
     var recommendedSource: String?      // where that came from, e.g. "unsloth/Qwen3-4B-GGUF"
     var sampling: ModelSampling?        // the user's own choices; unset fields fall back to the recommendation
+    var loadKilled: Bool?               // iOS closed the app while this model was loading; cleared when it is chosen again or loads
     var samplingLookup: Int?            // version of the lookup that last ran for this model (it may have found nothing)
 
     /// Small models pick the wrong tool, or invent arguments, when shown a long list.

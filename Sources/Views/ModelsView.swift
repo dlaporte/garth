@@ -26,6 +26,37 @@ enum Device {
         let ctx = FitEstimator.bestContext(modelBytes: bytes, mmprojBytes: mmproj, trainedContext: trained, info: info, parameterCount: params, budget: b, compact: compact)
         return FitEstimator.estimate(modelBytes: bytes, mmprojBytes: mmproj, context: ctx, info: info, parameterCount: params, budget: b, compact: compact)
     }
+
+    /// Why an installed model is certain not to fit: its own file header, the smallest window, and still more than
+    /// this iPhone gives the GPU. Loading it would end with iOS closing the app. Nil when it may fit.
+    static func tooLarge(_ m: ModelRef) -> String? {
+        guard m.kind == .gguf, m.bytes > 0, let f = m.file, let info = try? GGUFHeader.read(local: ModelLibrary.url(f)) else { return nil }
+        let b = budget
+        let e = FitEstimator.estimate(modelBytes: m.bytes, mmprojBytes: m.mmprojBytes, context: 4096, info: info, parameterCount: m.parameterCount,
+                                      budget: b, compact: ModelRef.isBonsai25(f) ? nil : false)
+        guard e.totalBytes > b.gpuBytes else { return nil }
+        return "it needs about \(ModelRef.sizeText(e.totalBytes)) of memory and this iPhone can give a model \(ModelRef.sizeText(b.gpuBytes))"
+    }
+}
+
+/// A small coloured label: fit, "Won't run", "Verified", "Untested".
+struct StatusTag: View {
+    let text: String
+    let color: Color
+    var dot = true
+    var body: some View {
+        HStack(spacing: 4) { if dot { Circle().fill(color).frame(width: 7, height: 7) }; Text(text) }
+            .font(.caption.weight(.medium)).foregroundStyle(color)
+    }
+}
+
+/// Whether this exact file has been tested in Garth.
+struct TestedTag: View {
+    let verified: Bool
+    var body: some View {
+        if verified { Label("Verified", systemImage: "checkmark.seal.fill").labelStyle(.titleAndIcon).font(.caption.weight(.medium)).foregroundStyle(Theme.accent) }
+        else { Text("Untested").font(.caption.weight(.medium)).foregroundStyle(.secondary) }
+    }
 }
 
 struct FitTag: View {
@@ -49,7 +80,7 @@ struct ModelsView: View {
     @StateObject private var discover = DiscoverModel()
     @Environment(\.dismiss) private var dismiss
     @State private var tab = ProcessInfo.processInfo.environment["GARTH_SCREEN"] == "discover" ? 1 : 0
-    @State private var path: [String] = []
+    @State private var path: [String] = ProcessInfo.processInfo.environment["GARTH_REPO"].map { [$0] } ?? []      // test hook: open one repository
     @State private var askLink = false
     @State private var link = ""
     @State private var importing = false
@@ -101,14 +132,21 @@ struct ModelsView: View {
             if !library.models.isEmpty {
                 Section {
                     ForEach(library.models) { m in
-                        Button { library.setActive(m.id) } label: {
+                        Button {
+                            // one that cannot run is not put in use: the next message would only fail
+                            if !ModelCatalog.canRun(architecture: m.architecture), let why = library.blocked(m) { notice = "\(m.name) cannot be used: \(why)." }
+                            else if let why = Device.tooLarge(m) { notice = "\(m.name) cannot be used: \(why)." }
+                            else { library.setActive(m.id) }
+                        } label: {
                             HStack(spacing: 12) {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(m.name).font(.headline).foregroundStyle(.primary)
                                     Text(m.summary).font(.caption).foregroundStyle(.secondary)
                                     if m.kind == .gguf {
                                         HStack(spacing: 8) {
-                                            FitTag(level: Device.fit(file: m.file ?? "", bytes: m.bytes, mmproj: m.mmprojBytes, trained: m.trainedContext, params: m.parameterCount).level)
+                                            if !ModelCatalog.canRun(architecture: m.architecture) { StatusTag(text: "Won't run on this version", color: .red) }
+                                            else if m.loadKilled == true { StatusTag(text: "Closed by iOS while loading", color: .red) }
+                                            else { FitTag(level: Device.fit(file: m.file ?? "", bytes: m.bytes, mmproj: m.mmprojBytes, trained: m.trainedContext, params: m.parameterCount).level) }
                                             if let t = m.measuredTPS { Text(String(format: "%.0f tok/s measured", t)).font(.caption2).foregroundStyle(.tertiary) }
                                         }
                                     }
@@ -296,6 +334,10 @@ final class DiscoverModel: ObservableObject {
         var fit: FitEstimate?
         var loaded = false
         var id: String { repo.id }
+        /// The engine has this model's design. Its file is tested in Garth.
+        var runs: Bool { ModelCatalog.canRun(architecture: repo.architecture) }
+        var verified: Bool { choice.map { ModelCatalog.verified(repo: repo.id, file: $0.model.name, sha256: $0.model.sha256) != nil } ?? false }
+        var usable: Bool { runs && fit?.level != .wontFit }
     }
     @Published var entries: [Entry] = []
     @Published var loading = false
@@ -305,18 +347,21 @@ final class DiscoverModel: ObservableObject {
     private var generation = 0
     private var cache: [String: HFRepo] = [:]
 
-    /// Fit-ranked: runs well first, then tight, larger (better) models first within each; unknown and won't-fit last.
+    /// Fit-ranked: runs well first, then tight; within each, files tested in Garth first, then larger (better) models.
+    /// Unknown comes after those; what won't fit or won't run is last and hidden unless asked for.
     var ranked: [Entry] {
         let rank: (Entry) -> Int = { e in
-            switch e.fit?.level { case .runsWell: 0; case .tight: 1; case .wontFit: 3; case nil: 2 }
+            if !e.runs { return 4 }
+            switch e.fit?.level { case .runsWell: return 0; case .tight: return 1; case .wontFit: return 3; case nil: return 2 }
         }
-        return entries.filter { showAll || $0.fit?.level != .wontFit }
+        return entries.filter { showAll || $0.usable }
             .sorted { a, b in
                 if rank(a) != rank(b) { return rank(a) < rank(b) }
+                if a.verified != b.verified { return a.verified }
                 return (a.fit?.weightsBytes ?? 0) > (b.fit?.weightsBytes ?? 0)
             }
     }
-    var hidden: Int { entries.filter { $0.fit?.level == .wontFit }.count }
+    var hidden: Int { entries.filter { !$0.usable }.count }
 
     func load() {
         generation += 1
@@ -331,9 +376,15 @@ final class DiscoverModel: ObservableObject {
                     let popular = (try? await HFClient.search("", limit: 25, sort: "downloads")) ?? []
                     repos += popular.filter { p in !repos.contains { $0.id == p.id } }
                     // the app's own suggestions are always among the candidates
-                    for id in ModelLibrary.recommended where !repos.contains(where: { $0.id == id }) {
-                        if let r = try? await HFClient.repo(id) { cache[id] = r; repos.insert(r, at: 0) }
+                    // (fetched together: one after another, the tested list would hold the screen back for seconds)
+                    let missing = ModelLibrary.recommended.filter { id in !repos.contains { $0.id == id } }
+                    let fetched = await withTaskGroup(of: HFRepo?.self) { group -> [HFRepo] in
+                        for id in missing { group.addTask { try? await HFClient.repo(id) } }
+                        var out: [HFRepo] = []
+                        for await r in group { if let r { out.append(r) } }
+                        return out
                     }
+                    for id in missing.reversed() { if let r = fetched.first(where: { $0.id == id }) { cache[id] = r; repos.insert(r, at: 0) } }
                 }
                 guard gen == generation else { return }
                 entries = repos.map { Entry(repo: $0) }
@@ -356,7 +407,7 @@ final class DiscoverModel: ObservableObject {
                 }
                 if gen == generation {
                     let r = ranked
-                    engineLog("discover: budget \(Device.budget.gpuBytes >> 20) MB, shown \(r.count), hidden \(hidden); top: " + r.prefix(6).map { "\($0.repo.id) \($0.choice?.quant ?? "") \($0.fit?.level.rawValue ?? "?")" }.joined(separator: " | "))
+                    engineLog("discover: budget \(Device.budget.gpuBytes >> 20) MB, shown \(r.count), hidden \(hidden); top: " + r.prefix(24).map { "\($0.repo.id) \($0.choice?.quant ?? "") \($0.fit?.level.rawValue ?? "?")\($0.verified ? " verified" : "")" }.joined(separator: " | "))
                 }
             } catch {
                 engineLog("discover: failed \(error)")
@@ -398,6 +449,8 @@ final class DiscoverModel: ObservableObject {
         let pool = sane.isEmpty ? all : sane
         // below about 3.5 bits per weight answers degrade noticeably, so a 4-bit file is preferred when one fits
         let solid = pool.filter { (HFClient.bitsPerWeight($0.0.quant) ?? 0) >= 3.5 }
+        // a file that has been tested in Garth is the one to offer, as long as it fits
+        if let tested = all.first(where: { $0.1.level != .wontFit && ModelCatalog.verified(repo: repo.id, file: $0.0.model.name, sha256: $0.0.model.sha256) != nil }) { return tested }
         return solid.last { $0.1.level == .runsWell } ?? solid.last { $0.1.level == .tight }
             ?? pool.last { $0.1.level == .runsWell } ?? pool.last { $0.1.level == .tight } ?? pool.first
     }
@@ -416,7 +469,7 @@ private struct DiscoverList: View {
                         .submitLabel(.search).onSubmit { model.load() }
                     if model.loading { ProgressView().controlSize(.small) }
                 }
-            } footer: { Text("Sorted by how well each model fits this iPhone. For each model the best-quality file that fits is shown.") }
+            } footer: { Text("Sorted by how well each model fits this iPhone. For each model the best-quality file that fits is shown. \"Verified\" files have been tested in Garth; others may not load or may not use tools correctly.") }
             if let e = model.error { Section { Text(e).font(.footnote).foregroundStyle(.orange); Button("Try again") { model.load() } } }
             Section {
                 ForEach(model.ranked) { e in
@@ -424,7 +477,7 @@ private struct DiscoverList: View {
                 }
             }
             if model.hidden > 0 || model.showAll {
-                Section { Toggle("Show models that won't fit (\(model.hidden))", isOn: $model.showAll) }
+                Section { Toggle("Show models that won't fit or run (\(model.hidden))", isOn: $model.showAll) }
             }
         }
         .onAppear { if model.entries.isEmpty { model.load() } }
@@ -438,10 +491,11 @@ private struct DiscoverList: View {
                 if let c = e.choice, let f = e.fit {
                     Text("\(c.quant.isEmpty ? "GGUF" : c.quant) · \(ModelRef.sizeText(c.model.size + (c.mmproj?.size ?? 0))) · ~\(speed(f.tokensPerSecond)) tok/s · \(f.context / 1024)K\(c.mmproj != nil ? " · photos" : "")")
                         .font(.caption).foregroundStyle(.secondary)
+                    if e.runs { TestedTag(verified: e.verified) }
                 } else if !e.loaded { Text("Checking sizes…").font(.caption).foregroundStyle(.tertiary) }
             }
             Spacer()
-            if let f = e.fit { FitTag(level: f.level) }
+            if !e.runs { StatusTag(text: "Won't run", color: .red) } else if let f = e.fit { FitTag(level: f.level) }
             Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
         }.contentShape(Rectangle())
     }
@@ -458,18 +512,26 @@ struct RepoView: View {
     @State private var repo: HFRepo?
     @State private var error: String?
     @State private var info: GGUFInfo?
+    @State private var asking: HFModelChoice?        // a download that needs a yes first
+    @State private var caution = ""
 
     var body: some View {
         List {
             if let repo {
                 let choices = HFClient.choices(repo)
                 let best = DiscoverModel.best(repo, info: info)?.0
+                let tested = best.flatMap { ModelCatalog.verified(repo: repo.id, file: $0.model.name, sha256: $0.model.sha256) }
+                if !ModelCatalog.canRun(architecture: repo.architecture) {
+                    Section { Label("This version of Garth cannot run this model's design (\(repo.architecture ?? "unknown")), so it cannot be downloaded here. An update may add it.", systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.red) }
+                }
                 Section {
                     LabeledContent("Publisher", value: repoID.split(separator: "/").first.map(String.init) ?? "")
                     if let a = repo.architecture { LabeledContent("Architecture", value: a) }
                     if let p = repo.parameterCount, p > 0 { LabeledContent("Size", value: String(format: "%.1fB parameters", Double(p) / 1e9)) }
                     if let c = repo.contextLength { LabeledContent("Trained context", value: "\(c / 1024)K tokens") }
-                    LabeledContent("Tools", value: (repo.chatTemplate ?? "").contains("tools") ? "Supported by its template" : "Not in its template")
+                    // the template's wording is only a hint; a test in Garth is the answer
+                    LabeledContent("Tools", value: tested.map { $0.tools ? "Yes, tested in Garth" : "No, chat only" }
+                                                   ?? ((repo.chatTemplate ?? "").contains("tools") ? "Mentioned in its template, untested" : "Not in its template"))
                     LabeledContent("Photos", value: choices.contains { $0.mmproj != nil } ? "Yes, with its vision file" : "No")
                     if repo.gated { Label("This model is gated: Hugging Face asks for an account before downloading, so it cannot be fetched here.", systemImage: "lock").font(.footnote).foregroundStyle(.orange) }
                 }
@@ -477,7 +539,7 @@ struct RepoView: View {
                     if choices.isEmpty { Text("No single-file GGUF models in this repository.").foregroundStyle(.secondary) }
                     ForEach(choices, id: \.model.name) { c in choiceRow(c, repo: repo, recommended: c.model.name == best?.model.name) }
                 } header: { Text("Files") } footer: {
-                    Text("Smaller files are faster and lighter; larger ones answer better. \"Tight\" models load but leave little room, so iOS may close the app during long replies.")
+                    Text("Smaller files are faster and lighter; larger ones answer better. \"Tight\" models load but leave little room, so iOS may close the app during long replies. \"Verified\" files have been tested in Garth; an untested one may not load or may not use tools correctly.")
                 }
             } else if let error {
                 Section { Text(error).foregroundStyle(.orange); Button("Try again") { Task { await load() } } }
@@ -486,6 +548,10 @@ struct RepoView: View {
             }
         }
         .navigationTitle(repoID.split(separator: "/").last.map(String.init) ?? repoID).navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("Download this model?", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), titleVisibility: .visible) {
+            Button("Download anyway") { if let c = asking, let repo { library.download(c, repo: repo) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text(caution) }
         .task { await load() }
     }
 
@@ -504,6 +570,10 @@ struct RepoView: View {
     @ViewBuilder private func choiceRow(_ c: HFModelChoice, repo: HFRepo, recommended: Bool) -> some View {
         let file = (c.model.name as NSString).lastPathComponent
         let fit = Device.fit(file: c.model.name, bytes: c.model.size, mmproj: c.mmproj?.size ?? 0, trained: repo.contextLength ?? info?.contextLength, params: repo.parameterCount, info: info)
+        let runs = ModelCatalog.canRun(architecture: repo.architecture)
+        let verified = ModelCatalog.verified(repo: repo.id, file: c.model.name, sha256: c.model.sha256) != nil
+        // "Won't fit" stops a download only when it was judged from the file's own header; the rough guess can be several times too high
+        let tooLarge = fit.level == .wontFit && info != nil
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
@@ -513,7 +583,9 @@ struct RepoView: View {
                     }
                     Text("\(ModelRef.sizeText(c.model.size + (c.mmproj?.size ?? 0))) · ~\(speed(fit.tokensPerSecond)) tok/s · \(fit.context / 1024)K context")
                         .font(.caption).foregroundStyle(.secondary)
-                    FitTag(level: fit.level)
+                    HStack(spacing: 10) {
+                        if runs { FitTag(level: fit.level); TestedTag(verified: verified) } else { StatusTag(text: "Won't run", color: .red) }
+                    }
                 }
                 Spacer()
                 if let p = dl.progress[file] {
@@ -524,13 +596,24 @@ struct RepoView: View {
                 } else if library.models.contains(where: { $0.file == file }) {
                     Label("Installed", systemImage: "checkmark.circle.fill").font(.footnote).foregroundStyle(Theme.accent)
                 } else {
-                    Button("Download") { download(c, repo: repo) }.buttonStyle(.borderedProminent).controlSize(.small).disabled(repo.gated)
+                    Button("Download") { download(c, repo: repo, fit: fit.level, verified: verified) }.buttonStyle(.borderedProminent).controlSize(.small)
+                        .disabled(repo.gated || !runs || tooLarge)
                 }
             }
             if let p = dl.progress[file] { ProgressView(value: p) }
             if let e = dl.errors[file] { Text(e).font(.caption).foregroundStyle(.orange) }
+            if runs, tooLarge, !library.models.contains(where: { $0.file == file }) {
+                Text("Too large for this iPhone's memory: loading it would make iOS close Garth.").font(.caption).foregroundStyle(.red)
+            }
         }.padding(.vertical, 2)
     }
 
-    private func download(_ c: HFModelChoice, repo: HFRepo) { library.download(c, repo: repo) }
+    /// Starts the download, after a yes when there is a known risk to it.
+    private func download(_ c: HFModelChoice, repo: HFRepo, fit: FitLevel, verified: Bool) {
+        var risks: [String] = []
+        if fit == .tight { risks.append("It leaves little memory to spare on this iPhone, so iOS may close Garth during long replies.") }
+        if fit == .wontFit { risks.append("It looks too large for this iPhone, though its details could not be checked. If so, it will not load.") }
+        if !verified { risks.append("This file has not been tested in Garth: it may not load, or may not use tools correctly.") }
+        if risks.isEmpty { library.download(c, repo: repo) } else { caution = risks.joined(separator: "\n\n"); asking = c }
+    }
 }

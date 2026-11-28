@@ -96,12 +96,15 @@ final class EngineService: ObservableObject {
         guard let model = library.url(for: m), FileManager.default.fileExists(atPath: model.path) else {
             library.scan(); throw EngineError.loadFailed("the model file is no longer on this iPhone")
         }
+        if let why = library.blocked(m) { state = .failed(why); throw EngineError.loadFailed(why) }
+        if let why = Device.tooLarge(m) { state = .failed(why); throw EngineError.loadFailed(why) }
         state = .loading
+        ModelLibrary.loadStarted(m.id)
         let vision = library.mmprojURL(for: m)
         let cache = ChatStore.shared.cacheDir
         let override = library.profile(for: m)?.template
         let task = Task { @MainActor [engine, queue] in
-            defer { self.loadTask = nil }
+            defer { self.loadTask = nil; ModelLibrary.loadEnded() }
             do {
                 // everything read from the engine is read on its queue
                 let (made, trained, arch): (ChatTemplate?, Int, String?) = try await withCheckedThrowingContinuation { (k: CheckedContinuation<(ChatTemplate?, Int, String?), Error>) in
@@ -135,6 +138,7 @@ final class EngineService: ObservableObject {
                 rec.measuredMB = self.memoryMB
                 rec.trainedContext = trained > 0 ? trained : m.trainedContext
                 rec.architecture = arch ?? m.architecture
+                rec.loadKilled = nil
                 if let made {
                     let p = self.library.profile(for: m)
                     rec.supportsTools = p?.tools ?? made.supportsTools
