@@ -13,6 +13,10 @@ final class ChatSession: ObservableObject, Identifiable {
     @Published var streamingID: UUID?
     @Published var error: String?
     @Published var temporary = false       // not written to disk
+    /// The last reply was stopped because memory was about to run out. Cleared by the next turn.
+    @Published var memoryStop = false
+    /// Share of the nearer memory limit at which a reply is stopped. Past this iOS closes the app, with no warning and no way to save the reply.
+    nonisolated static let memoryLimit = 0.97
 
     @Published private var windowStart = 0  // first message still inside the context window
     private var cancel = CancelToken()      // this turn's stop request
@@ -83,7 +87,9 @@ final class ChatSession: ObservableObject, Identifiable {
     private func run(speak: Bool) {
         generating = true
         error = nil
+        memoryStop = false
         cancel = CancelToken()
+        let watch = watchMemory()
         Task { [weak self] in
             guard let self else { return }
             // Ends itself if iOS calls time, so the app is not killed for holding it.
@@ -91,6 +97,7 @@ final class ChatSession: ObservableObject, Identifiable {
             let end = { if bg != .invalid { UIApplication.shared.endBackgroundTask(bg); bg = .invalid } }
             bg = UIApplication.shared.beginBackgroundTask { [weak self] in self?.stop(); end() }
             await self.assistantLoop(speak: speak)
+            watch.cancel()
             // a stopped or failed turn leaves no empty reply behind
             if let last = self.messages.last, last.role == .assistant, last.content.isEmpty, last.toolCalls.isEmpty { self.messages.removeLast() }
             self.generating = false; self.phase = ""; self.progress = nil; self.streamingID = nil
@@ -177,6 +184,9 @@ final class ChatSession: ObservableObject, Identifiable {
                 if calls.isEmpty || cut || step == 5 {
                     if messages[idx].content.isEmpty && stats.stop == .length {
                         messages[idx].content = "_(Stopped at the reply length limit before an answer. Raise \"Max reply length\" in Settings or use a lighter thinking mode.)_"
+                    }
+                    if stats.stop == .cancelled, memoryStop, !messages[idx].content.isEmpty {
+                        messages[idx].content += "\n\n_(Stopped here: the iPhone was almost out of memory.)_"
                     }
                     if stats.stop == .context {
                         messages[idx].content += "\n\n_(The context window filled up here. Send another message to continue; older turns will be dropped.)_"
@@ -293,6 +303,28 @@ final class ChatSession: ObservableObject, Identifiable {
         tm.imageIDs = result.imageIDs
         tm.failed = result.failed
         return tm
+    }
+
+    /// Stops the turn before iOS closes the app: when either of the app's memory limits is nearly reached, or the
+    /// system says memory is critically short. A stopped reply is kept; a closed app loses it.
+    private func watchMemory() -> Task<Void, Never> {
+        let pressure = DispatchSource.makeMemoryPressureSource(eventMask: .critical, queue: .main)
+        var critical = false
+        pressure.setEventHandler { critical = true }
+        pressure.resume()
+        return Task { [weak self] in
+            defer { pressure.cancel() }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(500))
+                guard let self, !Task.isCancelled, self.generating else { return }
+                let near = (MemoryGauge.reading()?.fraction ?? 0) >= ChatSession.memoryLimit
+                guard near || critical else { continue }
+                engineLog("stopping the reply, \(critical ? "system memory critical" : "memory limit near"); " + MemoryGauge.describe())
+                self.memoryStop = true
+                self.stop()
+                return
+            }
+        }
     }
 
     private func fail(_ msg: String) { error = msg; engineLog("failed: " + msg) }

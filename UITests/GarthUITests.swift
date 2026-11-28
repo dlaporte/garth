@@ -30,6 +30,18 @@ final class GarthUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Regenerate"].waitForExistence(timeout: 30))
     }
 
+    func testStopsWhenMemoryRunsOut() {
+        app.terminate()
+        app.launchEnvironment["GARTH_MOCK_MEM"] = "98"            // as if 98% of the memory limit were in use
+        app.launch()
+        send("Explain ternary weights")
+        XCTAssertTrue(app.buttons["Start a new chat"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["Voice mode"].waitForExistence(timeout: 10))      // the reply was stopped, not left running
+        app.buttons["Start a new chat"].tap()
+        XCTAssertFalse(app.buttons["Start a new chat"].waitForExistence(timeout: 2))
+        XCTAssertFalse(app.staticTexts["Explain ternary weights"].exists)
+    }
+
     func testStopMidReply() {
         send("Explain ternary weights")
         XCTAssertTrue(app.buttons["Stop"].waitForExistence(timeout: 5))
