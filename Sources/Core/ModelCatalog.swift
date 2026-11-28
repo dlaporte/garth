@@ -25,8 +25,10 @@ enum ModelCatalog {
     /// False only when the file names a design this engine does not have. A file that names none is not judged.
     static func canRun(architecture: String?) -> Bool {
         guard let a = architecture?.lowercased(), !a.isEmpty else { return true }
-        return architectures.contains(a)
+        return architectures.contains(a) && !helpers.contains(a)
     }
+    /// Designs the engine loads only alongside another model (drafters for speculative decoding). They cannot chat on their own.
+    private static let helpers: Set<String> = ["dflash"]
 
     /// One tested file. The checksum is part of the identity: publishers replace files under the same name.
     struct Verified: Equatable {

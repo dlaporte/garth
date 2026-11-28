@@ -441,6 +441,7 @@ final class DiscoverModel: ObservableObject {
             guard let info = try? await GGUFHeader.read(remote: HFClient.downloadURL(repo: repo.id, file: pick.0.model.name, revision: repo.revision)),
                   gen == generation, let j = entries.firstIndex(where: { $0.id == id }) else { return }
             if doubtful { entries[j].fileArchitecture = info.architecture }
+            if doubtful { engineLog("discover: \(id) file design \(info.architecture ?? "?") \(entries[j].runs ? "runs" : "hidden")") }
             if nearMiss, let again = DiscoverModel.best(repo, info: info) { entries[j].choice = again.0; entries[j].fit = again.1 }
         }
     }
