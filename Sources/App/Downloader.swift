@@ -121,6 +121,8 @@ final class Downloader: NSObject, ObservableObject, URLSessionDownloadDelegate {
             forget(n)
             if (error as NSError).code != NSURLErrorCancelled { errors[n] = error.localizedDescription; engineLog("download: \(n) failed \(error.localizedDescription)") }
         }
+        // a download that finished just as the app was closed is reported here on the next launch, after `resume` has run
+        if error == nil, FileManager.default.fileExists(atPath: ChatStore.documents.appendingPathComponent(n).path) { verify(n) }
         Task { @MainActor in ModelLibrary.shared.scan(); engineLog("library: " + ModelLibrary.shared.models.map { "\($0.id)\($0.mmproj != nil ? "+vision" : "")" }.joined(separator: ", ")) }
     }
 
