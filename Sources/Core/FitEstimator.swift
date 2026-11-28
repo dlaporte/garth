@@ -20,6 +20,7 @@ struct DeviceBudget: Codable, Equatable {
 enum FitEstimator {
     static let overheadBytes: Int64 = 400_000_000   // compute buffers, roughly constant across models
     static let runsWellShare = 0.72, tightShare = 0.96
+    static let contextSizes = [4096, 8192, 16384, 32768, 65536, 131072, 262144]     // the windows a model can be given
     static let compactFrom = 16384                  // the app switches to the 4-bit cache at this context
     static let compactRatio = 3.5                   // f16 → Q4_0
 

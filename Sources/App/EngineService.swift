@@ -70,11 +70,37 @@ final class EngineService: ObservableObject {
         return c
     }
 
-    /// The window a model is loaded with: the one chosen in its options, or the automatic one. Never more than fits.
+    private var headers: [String: GGUFInfo] = [:]      // file headers already read, by file name and size
+    private func header(_ m: ModelRef) -> GGUFInfo? {
+        guard let f = m.file else { return nil }
+        let key = "\(f) \(m.bytes)"
+        if let h = headers[key] { return h }
+        let h = try? GGUFHeader.read(local: ModelLibrary.url(f))
+        headers[key] = h
+        return h
+    }
+
+    /// The windows this model can be given on this iPhone, smallest first, each with how well it fits. Everything up to
+    /// the automatic window is offered. A larger one is offered only when the model was trained for it and the memory
+    /// estimate, made from the file's own header, says it fits: a window that cannot fit would get the app closed.
+    func contextChoices(for m: ModelRef) -> [(size: Int, level: FitLevel)] {
+        let auto = automaticContext(for: m)
+        let trained = m.trainedContext.flatMap { $0 > 0 ? $0 : nil } ?? .max
+        let info = header(m), budget = Device.budget
+        return FitEstimator.contextSizes.compactMap { c in
+            let level = FitEstimator.estimate(modelBytes: m.bytes, mmprojBytes: m.mmprojBytes, context: c, info: info, parameterCount: m.parameterCount,
+                                              budget: budget, compact: m.isBonsai ? nil : false).level
+            if c <= auto { return (c, min(level, .tight)) }
+            return c <= trained && info != nil && level < .wontFit ? (c, level) : nil
+        }
+    }
+
+    /// The window a model is loaded with: the one chosen in its options, or the automatic one. Never one that cannot fit.
     func context(for m: ModelRef) -> Int {
         if let f = EngineService.forcedContext { return f }
         let auto = automaticContext(for: m)
-        return min(m.context ?? auto, auto)
+        guard let c = m.context else { return auto }
+        return c <= auto || contextChoices(for: m).contains { $0.size == c } ? c : auto
     }
 
     private var loadTask: Task<Void, Error>?
@@ -91,6 +117,7 @@ final class EngineService: ObservableObject {
             return
         }
         let context = self.context(for: m)
+        engineLog("context choices for \(m.id): " + contextChoices(for: m).map { "\($0.size / 1024)K \($0.level.rawValue)" }.joined(separator: ", ") + "; using \(context / 1024)K")
         if state == .ready && loadedContext == context && loadedModelID == m.id { return }
         if let t = loadTask { return try await t.value }
         guard let model = library.url(for: m), FileManager.default.fileExists(atPath: model.path) else {

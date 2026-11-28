@@ -296,10 +296,12 @@ struct ModelOptionsView: View {
                         Section {
                             Picker("Context window", selection: Binding(get: { m.context ?? 0 }, set: { v in var c = m; c.context = v == 0 ? nil : v; library.update(c) })) {
                                 Text("Automatic (\(auto / 1024)K)").tag(0)
-                                ForEach([4096, 8192, 16384].filter { $0 <= auto || $0 == m.context }, id: \.self) { Text("\($0 / 1024)K tokens").tag($0) }
+                                ForEach(EngineService.shared.contextChoices(for: m), id: \.size) { c in
+                                    Text("\(c.size / 1024)K tokens" + (c.size > auto && c.level == .tight ? " · tight" : "")).tag(c.size)
+                                }
                             }
                         } footer: {
-                            Text("Automatic is the largest window that fits this iPhone's memory with this model. A larger window remembers more of the conversation; a smaller one uses less memory. The model reloads on the next message.")
+                            Text("Automatic is the largest window Garth is confident fits this iPhone's memory with this model. A larger window remembers more of the conversation and uses more memory; only sizes this model was trained for and that should fit are listed. Above Automatic, and above all on a size marked tight, iOS may close Garth in a long chat. The model reloads on the next message.")
                         }
                     }
                     if bonsai {
