@@ -259,10 +259,17 @@ final class ModelLibrary: ObservableObject {
         defer { try? h.close() }
         var hasher = SHA256()
         while true {
-            // a read error is not the end of the file: a hash of half the file would condemn a good download
-            guard let chunk = try? h.read(upToCount: 4 << 20) else { return nil }
-            if chunk.isEmpty { break }
-            hasher.update(data: chunk)
+            // Each chunk is released as soon as it is hashed; without the pool they all stay until the file is done.
+            // A read error is not the end of the file: a hash of half the file would condemn a good download.
+            let more: Bool? = autoreleasepool {
+                do {
+                    guard let chunk = try h.read(upToCount: 4 << 20), !chunk.isEmpty else { return false }   // end of file
+                    hasher.update(data: chunk)
+                    return true
+                } catch { return nil }
+            }
+            guard let more else { return nil }
+            if !more { break }
         }
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
