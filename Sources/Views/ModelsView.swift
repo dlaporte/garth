@@ -524,8 +524,11 @@ struct RepoView: View {
     var body: some View {
         List {
             if let repo {
-                let choices = HFClient.choices(repo)
                 let best = DiscoverModel.best(repo, info: info)?.0
+                // the tested file leads the list, so a tested repository does not open on a screenful of "Untested"
+                let all = HFClient.choices(repo)
+                let isTested = { (c: HFModelChoice) in ModelCatalog.verified(repo: repo.id, file: c.model.name, sha256: c.model.sha256) != nil }
+                let choices = all.filter(isTested) + all.filter { !isTested($0) }
                 let tested = best.flatMap { ModelCatalog.verified(repo: repo.id, file: $0.model.name, sha256: $0.model.sha256) }
                 if let a = info?.architecture, !ModelCatalog.canRun(architecture: a) {
                     Section { Label("This version of Garth cannot run this model's design (\(a)), so it cannot be downloaded here. An update may add it.", systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.red) }
@@ -585,7 +588,7 @@ struct RepoView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(c.quant.isEmpty ? file : c.quant).font(.headline)
-                        if recommended { Text("Best fit").font(.caption2.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 2).background(Theme.accent.opacity(0.18), in: Capsule()).foregroundStyle(Theme.accent) }
+                        if recommended && runs { Text("Best fit").font(.caption2.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 2).background(Theme.accent.opacity(0.18), in: Capsule()).foregroundStyle(Theme.accent) }
                     }
                     Text("\(ModelRef.sizeText(c.model.size + (c.mmproj?.size ?? 0))) · ~\(speed(fit.tokensPerSecond)) tok/s · \(fit.context / 1024)K context")
                         .font(.caption).foregroundStyle(.secondary)
@@ -611,7 +614,7 @@ struct RepoView: View {
             if runs, tooLarge, !library.models.contains(where: { $0.file == file }) {
                 Text("Too large for this iPhone's memory: loading it would make iOS close Garth.").font(.caption).foregroundStyle(.red)
             }
-        }.padding(.vertical, 2)
+        }.padding(.vertical, 2).alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
     }
 
     /// Starts the download, after a yes when there is a known risk to it.

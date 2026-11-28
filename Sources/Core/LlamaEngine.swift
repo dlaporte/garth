@@ -89,7 +89,7 @@ final class LlamaEngine {
         mp.n_gpu_layers = nGpuLayers
         mp.load_mode = LLAMA_LOAD_MODE_MMAP
         mp.load_mtp = false
-        guard let m = llama_model_load_from_file(modelPath, mp) else { throw EngineError.loadFailed("llama_model_load_from_file returned null") }
+        guard let m = llama_model_load_from_file(modelPath, mp) else { throw EngineError.loadFailed("the file is incomplete or damaged, or not a model Garth can read. Delete it in Models and download it again") }
         model = m
         vocab = llama_model_get_vocab(m)
         var cp = llama_context_default_params()

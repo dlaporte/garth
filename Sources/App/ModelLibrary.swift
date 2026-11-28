@@ -124,6 +124,7 @@ final class ModelLibrary: ObservableObject {
             guard let file = out[i].file else { continue }
             out[i].bytes = size(file)
             if !out[i].isBonsai { out[i].name = ModelRef.displayName(file: file) }
+            if profile(for: out[i])?.tools == false { out[i].supportsTools = false }     // known before the first load, so the list does not promise tools
             if let p = out[i].mmproj, !names.contains(p), !downloading.contains(p) { out[i].mmproj = nil }
             if out[i].mmproj == nil {
                 // a file copied in by hand: pair it with a projector that shares most of the model's name
