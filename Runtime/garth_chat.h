@@ -21,6 +21,7 @@
 #include <stdbool.h>
 
 struct llama_model;
+struct llama_sampler;
 typedef struct garth_chat garth_chat;
 
 #ifdef __cplusplus
@@ -51,6 +52,12 @@ char * garth_chat_apply(garth_chat * c, const char * request_json);
 // returns {"content":str,"reasoning_content":str,"tool_calls":[{"name":str,"arguments":str,"id":str}]}
 // or {"error":str, ...}. Never throws; a failed partial parse returns all the text as content.
 char * garth_chat_parse(garth_chat * c, const char * text, bool is_partial);
+
+// A new sampler that holds the model to the tool-call grammar of the most recent garth_chat_apply once a call
+// starts (llama.cpp's "lazy" grammar: free text until a trigger, then only a well-formed call with the arguments
+// its tool requires). NULL when that apply had no such grammar. The caller owns it (a sampler chain it is added
+// to frees it).
+struct llama_sampler * garth_chat_grammar(garth_chat * c);
 
 void garth_chat_string_free(char * s);
 

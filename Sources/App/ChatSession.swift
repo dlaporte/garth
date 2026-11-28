@@ -286,7 +286,7 @@ final class ChatSession: ObservableObject, Identifiable {
     private func runTool(_ call: ToolCall) async -> Message {
         phase = ToolRegistry.label(call.name)
         let result = await ToolRegistry.execute(call, app: app, chat: id)
-        engineLog("tool \(call.name) -> " + result.text.replacingOccurrences(of: "\n", with: " | ").prefix(200))
+        engineLog("tool \(call.name) \(call.arguments.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value.prefix(80))" }.joined(separator: ", ")) -> " + result.text.replacingOccurrences(of: "\n", with: " | ").prefix(200))
         var tm = Message(role: .tool, content: result.text, toolName: call.name)
         tm.attachments = result.attachments
         tm.imageIDs = result.imageIDs
@@ -383,6 +383,7 @@ final class ChatSession: ObservableObject, Identifiable {
         appliedLen = final ? .max : raw.utf8.count       // nothing streamed may replace the finished text
         let p = parser?(raw, !final) ?? PromptRenderer.parse(raw: raw, thinking: think != .off, partial: !final)
         if ProcessInfo.processInfo.environment["GARTH_TRACE"] != nil {
+            if final { engineLog("raw: " + raw.replacingOccurrences(of: "\n", with: "\\n").prefix(600)) }
             let old = messages[i].content, ob = MarkdownParser.parse(old).count, nb = MarkdownParser.parse(p.content).count
             let ol = old.components(separatedBy: "\n").count, nl = p.content.components(separatedBy: "\n").count
             if p.content.count < old.count || nb < ob || nl < ol || !p.content.hasPrefix(old) {

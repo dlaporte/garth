@@ -1,4 +1,5 @@
 import Foundation
+import llama
 
 /// The model's own chat template, rendered and parsed by llama.cpp's template engine through the
 /// `garth_chat` bridge (Runtime/garth_chat.h). This is what lets a new model work without app changes.
@@ -39,6 +40,10 @@ final class ChatTemplate: @unchecked Sendable {
         guard let prompt = out["prompt"] as? String else { throw EngineError.failed("this model's chat template returned nothing") }
         return Applied(prompt: prompt, stops: out["additional_stops"] as? [String] ?? [])
     }
+
+    /// A sampler for the prompt just applied: free text until a tool call starts, then only a call in the template's
+    /// format with the arguments its tool requires. Nil when the template has no such grammar. The caller owns it.
+    func grammar() -> UnsafeMutablePointer<llama_sampler>? { garth_chat_grammar(handle) }
 
     /// Splits raw output (complete, or still streaming) into reasoning, answer and tool calls.
     func parse(_ raw: String, partial: Bool) -> PromptRenderer.Parsed {

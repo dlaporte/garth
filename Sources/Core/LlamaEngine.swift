@@ -295,9 +295,13 @@ final class LlamaEngine {
     }
 
     /// Samples until end of turn, a stop string, the token limit or cancellation.
-    private func sample(params: SamplingParams, stops: [String], keepToolCallEnd: Bool, stats: inout GenStats, onPiece: (String) -> Void) throws {
+    private func sample(params: SamplingParams, stops: [String], keepToolCallEnd: Bool, grammar: (() -> UnsafeMutablePointer<llama_sampler>?)? = nil,
+                        stats: inout GenStats, onPiece: (String) -> Void) throws {
         let chain = llama_sampler_chain_init(llama_sampler_chain_default_params())!
         defer { llama_sampler_free(chain) }
+        // First in the chain: it only removes tokens the call format forbids, and must do so before top-k and top-p
+        // narrow the choice, or nothing allowed could be left.
+        if let g = grammar?() { llama_sampler_chain_add(chain, g) }
         if params.repeatPenalty != 1 {
             llama_sampler_chain_add(chain, llama_sampler_init_penalties(llama_vocab_n_tokens(vocab), 128, params.repeatPenalty, 0, 0))
         }
@@ -357,7 +361,9 @@ final class LlamaEngine {
         case image(OpaquePointer, cells: Int, id: llama_token)
     }
 
+    /// `grammar` makes the sampler that holds a tool call to its template's format (ChatTemplate.grammar); the sampler chain takes it over.
     func generate(prompt: String, images: [Data], addSpecial: Bool, stops: [String], params: SamplingParams, cancel: CancelToken = CancelToken(),
+                  grammar: (() -> UnsafeMutablePointer<llama_sampler>?)? = nil,
                   onProgress: @escaping (Double) -> Void, onPiece: (String) -> Void) throws -> GenStats {
         guard let ctx else { throw EngineError.notLoaded }
         self.cancel = cancel
@@ -444,7 +450,7 @@ final class LlamaEngine {
 
         trackCells = true
         defer { trackCells = false }
-        try sample(params: params, stops: stops, keepToolCallEnd: false, stats: &stats, onPiece: onPiece)
+        try sample(params: params, stops: stops, keepToolCallEnd: false, grammar: grammar, stats: &stats, onPiece: onPiece)
         return stats
     }
 

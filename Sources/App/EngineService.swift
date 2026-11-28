@@ -158,7 +158,10 @@ final class EngineService: ObservableObject {
         guard let template else { throw EngineError.notLoaded }
         return try await onQueue { engine in
             let a = try template.apply(system: system, messages: messages, tools: tools, thinking: thinking)
-            return try engine.generate(prompt: a.prompt, images: images, addSpecial: true, stops: a.stops + stops, params: params, cancel: cancel, onProgress: onProgress, onPiece: onPiece)
+            // Not while the model thinks aloud: a call tag mentioned in its reasoning would switch the grammar on there.
+            let constrain = !tools.isEmpty && !(thinking && template.supportsThinking)
+            return try engine.generate(prompt: a.prompt, images: images, addSpecial: true, stops: a.stops + stops, params: params, cancel: cancel,
+                                       grammar: constrain ? { template.grammar() } : nil, onProgress: onProgress, onPiece: onPiece)
         }
     }
 

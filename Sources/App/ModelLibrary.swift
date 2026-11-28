@@ -243,6 +243,7 @@ final class ModelLibrary: ObservableObject {
     /// Fixes that ship with the app. A remote list can extend these without an update (Settings > Models).
     static let builtInProfiles: [ModelProfile] = [
         ModelProfile(match: "bonsai-2\\.5", format: .bonsai, note: "Hand-tuned prompt format and saved system-prompt snapshot."),
+        ModelProfile(match: "llama[- ]3\\.2", tools: false, note: "Chat only: given tools it calls one for every question, and often writes the call as plain text."),
     ]
 
     func loadRemoteProfiles(from text: String) async {

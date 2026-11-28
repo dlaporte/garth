@@ -105,7 +105,7 @@ def launch(t, env, until, timeout, log, retry=True):
 
 def grade(kind, lines, tools_expected):
     reply = [l.split("GARTH reply: ", 1)[1] for l in lines if "GARTH reply: " in l]
-    tools = [l.split("GARTH tool ", 1)[1].split(" ->")[0] for l in lines if "GARTH tool " in l]
+    tools = [l.split("GARTH tool ", 1)[1].split(" ")[0] for l in lines if "GARTH tool " in l]      # the name; its arguments follow
     turns = [l for l in lines if "GARTH turn: " in l]
     fails = [l.split("GARTH failed: ", 1)[1] for l in lines if "GARTH failed: " in l]
     final = reply[-1] if reply else ""
@@ -140,7 +140,8 @@ def run(t, m):
             json.dump(sorted(set(placed + [name])), open(ledger, "w"))
             t.place(fetch(m["repo"], rev, main), name)
             if proj: t.place(fetch(m["repo"], rev, proj), pname)
-        base = {**t.env, "GARTH_TOOLS": "1", "GARTH_TEMP": "1", "GARTH_MODEL": name, "GARTH_RESTORE": "0"}
+        base = {**t.env, "GARTH_TOOLS": "1", "GARTH_TEMP": "1", "GARTH_MODEL": name, "GARTH_RESTORE": "0",
+                **json.loads(os.environ.get("GARTH_VERIFY_ENV", "{}"))}        # e.g. '{"GARTH_TRACE": "1"}' to log raw output
         launch(t, base, r"$^", 8, log)                      # first launch only adds the file to the library
         row["tests"] = {}
         for kind, q, extra in PROMPTS:

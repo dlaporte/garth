@@ -17,6 +17,8 @@ struct garth_chat {
     const llama_vocab *       vocab = nullptr;
     common_chat_templates_ptr tmpls;
     common_chat_parser_params parser;   // from the most recent apply
+    std::string                         grammar;        // the tool-call grammar of the most recent apply, if it is a lazy one
+    std::vector<common_grammar_trigger> triggers;
 };
 
 static char * to_c(const common_json & j) {
@@ -167,6 +169,9 @@ GARTH_API char * garth_chat_apply(garth_chat * c, const char * request_json) {
         j["thinking_end_tags"]    = strings(applied.thinking_end_tags);
         j["format"]               = common_chat_format_name(applied.format);
 
+        c->grammar  = applied.grammar_lazy ? applied.grammar : "";
+        c->triggers = resolved.grammar_triggers;
+
         // remember how to parse what the model generates next (the converting constructor leaves the parser out)
         c->parser        = common_chat_parser_params(applied);
         c->parser.parser = std::move(applied.parser);
@@ -203,6 +208,48 @@ GARTH_API char * garth_chat_parse(garth_chat * c, const char * text, bool is_par
         return to_c(j);
     } catch (...) {
         return error_c("unknown error");
+    }
+}
+
+GARTH_API struct llama_sampler * garth_chat_grammar(garth_chat * c) {
+    if (!c) {
+        return nullptr;
+    }
+    std::lock_guard<std::mutex> lock(c->mutex);
+    try {
+        if (c->grammar.empty() || c->triggers.empty() || c->grammar.compare(0, 11, "%llguidance") == 0) {
+            return nullptr;
+        }
+        // the same trigger mapping as common_sampler_init
+        std::vector<std::string> patterns;
+        std::vector<llama_token> tokens;
+        for (const auto & t : c->triggers) {
+            switch (t.type) {
+                case COMMON_GRAMMAR_TRIGGER_TYPE_WORD:
+                    patterns.push_back(regex_escape(t.value));
+                    break;
+                case COMMON_GRAMMAR_TRIGGER_TYPE_PATTERN:
+                    patterns.push_back(t.value);
+                    break;
+                case COMMON_GRAMMAR_TRIGGER_TYPE_PATTERN_FULL:
+                    patterns.push_back(t.value.empty() ? "^$"
+                        : (t.value.front() != '^' ? "^" : "") + t.value + (t.value.back() != '$' ? "$" : ""));
+                    break;
+                case COMMON_GRAMMAR_TRIGGER_TYPE_TOKEN:
+                    tokens.push_back(t.token);
+                    break;
+                default:
+                    return nullptr;
+            }
+        }
+        std::vector<const char *> patterns_c;
+        for (const auto & p : patterns) {
+            patterns_c.push_back(p.c_str());
+        }
+        return llama_sampler_init_grammar_lazy_patterns(c->vocab, c->grammar.c_str(), "root", patterns_c.data(), patterns_c.size(),
+                                                        tokens.data(), tokens.size());
+    } catch (...) {
+        return nullptr;
     }
 }
 
