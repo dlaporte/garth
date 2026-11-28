@@ -334,8 +334,10 @@ final class DiscoverModel: ObservableObject {
         var fit: FitEstimate?
         var loaded = false
         var id: String { repo.id }
-        /// The engine has this model's design. Its file is tested in Garth.
-        var runs: Bool { ModelCatalog.canRun(architecture: repo.architecture) }
+        var fileArchitecture: String?      // read from the chosen file itself, when the repository's own label made that worth doing
+        /// False once the file itself names a design the engine lacks. The repository's label alone does not decide:
+        /// it is not always the file's (the Bonsai 2 repositories say "dflash", their files "qwen35").
+        var runs: Bool { fileArchitecture.map { ModelCatalog.canRun(architecture: $0) } ?? true }
         var verified: Bool { choice.map { ModelCatalog.verified(repo: repo.id, file: $0.model.name, sha256: $0.model.sha256) != nil } ?? false }
         var usable: Bool { runs && fit?.level != .wontFit }
     }
@@ -429,13 +431,17 @@ final class DiscoverModel: ObservableObject {
         // nothing downloadable (split files only), or not a chat model (music, speech and image models also ship as GGUF)
         guard let pick, repo.chatTemplate?.isEmpty == false else { entries.remove(at: i); return }
         // Without the file header the memory estimate is cautious. For a near miss, read the header and judge again.
+        // The same header settles whether the engine has the model's design, when the repository's label says it may not.
         let budget = Device.budget
-        guard pick.1.level == .wontFit, Double(pick.1.totalBytes) < Double(budget.gpuBytes) * 1.25 else { return }
+        let nearMiss = pick.1.level == .wontFit && Double(pick.1.totalBytes) < Double(budget.gpuBytes) * 1.25
+        let doubtful = !ModelCatalog.canRun(architecture: repo.architecture)
+        guard nearMiss || doubtful else { return }
         let gen = generation
         Task {
             guard let info = try? await GGUFHeader.read(remote: HFClient.downloadURL(repo: repo.id, file: pick.0.model.name, revision: repo.revision)),
-                  gen == generation, let j = entries.firstIndex(where: { $0.id == id }), let again = DiscoverModel.best(repo, info: info) else { return }
-            entries[j].choice = again.0; entries[j].fit = again.1
+                  gen == generation, let j = entries.firstIndex(where: { $0.id == id }) else { return }
+            if doubtful { entries[j].fileArchitecture = info.architecture }
+            if nearMiss, let again = DiscoverModel.best(repo, info: info) { entries[j].choice = again.0; entries[j].fit = again.1 }
         }
     }
 
@@ -521,12 +527,12 @@ struct RepoView: View {
                 let choices = HFClient.choices(repo)
                 let best = DiscoverModel.best(repo, info: info)?.0
                 let tested = best.flatMap { ModelCatalog.verified(repo: repo.id, file: $0.model.name, sha256: $0.model.sha256) }
-                if !ModelCatalog.canRun(architecture: repo.architecture) {
-                    Section { Label("This version of Garth cannot run this model's design (\(repo.architecture ?? "unknown")), so it cannot be downloaded here. An update may add it.", systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.red) }
+                if let a = info?.architecture, !ModelCatalog.canRun(architecture: a) {
+                    Section { Label("This version of Garth cannot run this model's design (\(a)), so it cannot be downloaded here. An update may add it.", systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.red) }
                 }
                 Section {
                     LabeledContent("Publisher", value: repoID.split(separator: "/").first.map(String.init) ?? "")
-                    if let a = repo.architecture { LabeledContent("Architecture", value: a) }
+                    if let a = info?.architecture ?? repo.architecture { LabeledContent("Architecture", value: a) }
                     if let p = repo.parameterCount, p > 0 { LabeledContent("Size", value: String(format: "%.1fB parameters", Double(p) / 1e9)) }
                     if let c = repo.contextLength { LabeledContent("Trained context", value: "\(c / 1024)K tokens") }
                     // the template's wording is only a hint; a test in Garth is the answer
@@ -570,7 +576,7 @@ struct RepoView: View {
     @ViewBuilder private func choiceRow(_ c: HFModelChoice, repo: HFRepo, recommended: Bool) -> some View {
         let file = (c.model.name as NSString).lastPathComponent
         let fit = Device.fit(file: c.model.name, bytes: c.model.size, mmproj: c.mmproj?.size ?? 0, trained: repo.contextLength ?? info?.contextLength, params: repo.parameterCount, info: info)
-        let runs = ModelCatalog.canRun(architecture: repo.architecture)
+        let runs = ModelCatalog.canRun(architecture: info?.architecture)       // judged from the file's own header, never the repository's label
         let verified = ModelCatalog.verified(repo: repo.id, file: c.model.name, sha256: c.model.sha256) != nil
         // "Won't fit" stops a download only when it was judged from the file's own header; the rough guess can be several times too high
         let tooLarge = fit.level == .wontFit && info != nil
