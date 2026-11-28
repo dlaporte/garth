@@ -57,6 +57,8 @@ struct ModelRef: Codable, Identifiable, Equatable, Hashable {
     var supportsThinking = true
     var measuredTPS: Double?
     var measuredMB: Int?
+    var graphicsMB: Int?                // graphics memory in use right after the last load, and the window it was loaded with:
+    var graphicsContext: Int?           // what larger windows are judged from, in place of the estimate
     var fewerTools: Bool?               // nil = decided by size
     var context: Int?                   // window chosen for this model; nil = automatic
     var recommended: ModelSampling?     // what the model's publisher suggests, fetched from Hugging Face

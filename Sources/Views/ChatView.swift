@@ -428,6 +428,9 @@ struct MemoryGauge: View {
         return Reading(app: used / (used + free), graphics: cap > 0 ? min(1, Double(gpu?.currentAllocatedSize ?? 0) / cap) : 0)
     }
 
+    /// Graphics memory this app holds now, in MB. 0 where the system does not say.
+    static func graphicsMB() -> Int { Int((gpu?.currentAllocatedSize ?? 0) >> 20) }
+
     static func describe() -> String {
         guard let r = reading() else { return "memory: no reading" }
         return String(format: "memory: app %.0f%% (%d MB left), graphics %.0f%% (%d of %d MB)", r.app * 100, Int(os_proc_available_memory() >> 20),

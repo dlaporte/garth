@@ -87,9 +87,17 @@ final class EngineService: ObservableObject {
         let auto = automaticContext(for: m)
         let trained = m.trainedContext.flatMap { $0 > 0 ? $0 : nil } ?? .max
         let info = header(m), budget = Device.budget
+        let estimate = { (c: Int) in FitEstimator.estimate(modelBytes: m.bytes, mmprojBytes: m.mmprojBytes, context: c, info: info, parameterCount: m.parameterCount,
+                                                           budget: budget, compact: m.isBonsai ? nil : false) }
         return FitEstimator.contextSizes.compactMap { c in
-            let level = FitEstimator.estimate(modelBytes: m.bytes, mmprojBytes: m.mmprojBytes, context: c, info: info, parameterCount: m.parameterCount,
-                                              budget: budget, compact: m.isBonsai ? nil : false).level
+            var level = estimate(c).level
+            // Once the model has been loaded here, what it really took is known. A larger window adds only cache, so it is
+            // judged from that measurement plus the extra cache, with a quarter added: the estimate of the cache ran low when checked.
+            if let base = m.graphicsMB, let at = m.graphicsContext, info != nil {
+                let extra = Double(estimate(c).cacheBytes - estimate(at).cacheBytes) * (c > at ? 1.25 : 1)
+                let share = (Double(base) * 1_048_576 + extra) / Double(max(budget.gpuBytes, 1))
+                level = share <= FitEstimator.runsWellShare ? .runsWell : share <= FitEstimator.tightShare ? .tight : .wontFit
+            }
             if c <= auto { return (c, min(level, .tight)) }
             return c <= trained && info != nil && level < .wontFit ? (c, level) : nil
         }
@@ -163,6 +171,8 @@ final class EngineService: ObservableObject {
                 // start from the record as it is now: it may have changed while the model loaded
                 var rec = self.library.models.first { $0.id == m.id } ?? m
                 rec.measuredMB = self.memoryMB
+                let graphics = MemoryGauge.graphicsMB()
+                if graphics > 0 { rec.graphicsMB = graphics; rec.graphicsContext = context }
                 rec.trainedContext = trained > 0 ? trained : m.trainedContext
                 rec.architecture = arch ?? m.architecture
                 rec.loadKilled = nil
