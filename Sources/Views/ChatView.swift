@@ -385,14 +385,14 @@ struct ChatView: View {
     }
 }
 
-/// How full the context window is: a small ring and a percentage, turning orange when it is nearly full.
+/// How full the context window is: a small ring and a percentage: green, orange when filling up, red when nearly full.
 struct ContextGauge: View {
     let used: Int
     let size: Int
 
     var body: some View {
         let fraction = size > 0 ? min(1, Double(used) / Double(size)) : 0
-        let tint: Color = fraction >= 0.85 ? .orange : .secondary
+        let tint: Color = fraction >= 0.9 ? .red : fraction >= 0.7 ? .orange : Theme.accent        // green, then orange from 70% full, red from 90%
         HStack(spacing: 5) {
             if size > 0 {
                 ZStack {
@@ -413,7 +413,7 @@ struct ContextGauge: View {
 
 /// How close the app is to the memory iOS allows it, read every two seconds. There are two limits and the gauge shows
 /// the nearer one: the app's own memory, and the graphics memory that holds the model. iOS closes the app when either
-/// runs out, so this is the warning that a reply or a longer chat may not finish. Orange when little is left, red when almost none.
+/// runs out, so this is the warning that a reply or a longer chat may not finish. Green, orange when little is left, red when almost none.
 struct MemoryGauge: View {
     private static let gpu = MTLCreateSystemDefaultDevice()
 
@@ -441,7 +441,7 @@ struct MemoryGauge: View {
         TimelineView(.periodic(from: .now, by: 2)) { _ in
             if let r = MemoryGauge.reading() {
                 let percent = Int((r.fraction * 100).rounded())
-                let tint: Color = r.fraction >= 0.95 ? .red : r.fraction >= 0.88 ? .orange : .secondary
+                let tint: Color = r.fraction >= 0.93 ? .red : r.fraction >= 0.8 ? .orange : Theme.accent     // green, then orange from 80% in use, red from 93%; a reply is stopped at 97%
                 HStack(spacing: 4) {
                     Image(systemName: "memorychip")
                     Text("\(percent)%")
