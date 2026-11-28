@@ -1,4 +1,5 @@
 import SwiftUI
+import Metal
 import PhotosUI
 import PDFKit
 import UniformTypeIdentifiers
@@ -239,6 +240,7 @@ struct ChatView: View {
                 if session.temporary { Chip(icon: "eye.slash", text: "Temporary", on: true) }
                 if session.trimmedCount > 0 { Chip(icon: "scissors", text: "Trimmed", on: false).accessibilityLabel("Older messages trimmed from context") }
                 Spacer()
+                if library.active?.kind == .gguf, engine.memoryMB > 0 { MemoryGauge() }
                 if let s = session.messages.last(where: { $0.stats != nil })?.stats {
                     ContextGauge(used: s.contextUsed, size: s.contextSize)
                 }
@@ -391,6 +393,46 @@ struct ContextGauge: View {
         .font(.caption2.weight(.medium).monospacedDigit()).foregroundStyle(tint)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(size > 0 ? "Context \(Int((fraction * 100).rounded())) percent full, \(used) of \(size) tokens" : "\(used) tokens used")
+    }
+}
+
+/// How close the app is to the memory iOS allows it, read every two seconds. There are two limits and the gauge shows
+/// the nearer one: the app's own memory, and the graphics memory that holds the model. iOS closes the app when either
+/// runs out, so this is the warning that a reply or a longer chat may not finish. Orange when little is left, red when almost none.
+struct MemoryGauge: View {
+    private static let gpu = MTLCreateSystemDefaultDevice()
+
+    struct Reading { var app: Double; var graphics: Double; var fraction: Double { max(app, graphics) } }
+
+    /// Nil where the system does not say (the simulator).
+    static func reading() -> Reading? {
+        if let mock = ProcessInfo.processInfo.environment["GARTH_MOCK_MEM"].flatMap({ Double($0) }) { return Reading(app: mock / 100, graphics: 0) }   // test hook: percent in use
+        let free = Double(os_proc_available_memory()), used = Double(footprintMB()) * 1_048_576
+        guard free > 0, used > 0 else { return nil }
+        let cap = Double(gpu?.recommendedMaxWorkingSetSize ?? 0)
+        return Reading(app: used / (used + free), graphics: cap > 0 ? min(1, Double(gpu?.currentAllocatedSize ?? 0) / cap) : 0)
+    }
+
+    static func describe() -> String {
+        guard let r = reading() else { return "memory: no reading" }
+        return String(format: "memory: app %.0f%% (%d MB left), graphics %.0f%% (%d of %d MB)", r.app * 100, Int(os_proc_available_memory() >> 20),
+                      r.graphics * 100, (gpu?.currentAllocatedSize ?? 0) >> 20, Int((gpu?.recommendedMaxWorkingSetSize ?? 0) >> 20))
+    }
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 2)) { _ in
+            if let r = MemoryGauge.reading() {
+                let percent = Int((r.fraction * 100).rounded())
+                let tint: Color = r.fraction >= 0.95 ? .red : r.fraction >= 0.88 ? .orange : .secondary
+                HStack(spacing: 4) {
+                    Image(systemName: "memorychip")
+                    Text("\(percent)%")
+                }
+                .font(.caption2.weight(.medium).monospacedDigit()).foregroundStyle(tint)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Memory \(percent) percent in use")
+            }
+        }
     }
 }
 

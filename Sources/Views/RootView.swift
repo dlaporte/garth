@@ -117,7 +117,7 @@ private struct Sidebar: View {
                     Section("New chat as") {
                         ForEach(app.personas) { p in Button { newChat(p.id) } label: { Label(p.name, systemImage: p.symbol) } }
                     }
-                    Button { newTemporary() } label: { Label("Temporary Chat (not saved)", systemImage: "eye.slash") }
+                    Button { newTemporary() } label: { Label("Temporary chat", systemImage: "eye.slash") }
                 } label: {
                     Image(systemName: "square.and.pencil").font(.system(size: 18, weight: .medium)).foregroundStyle(Theme.accent)
                         .frame(width: 40, height: 40).background(Color(.tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 12))

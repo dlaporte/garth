@@ -160,6 +160,7 @@ final class ChatSession: ObservableObject, Identifiable {
                 let stats = try await generateInto(index: idx, system: system, tools: tools, think: think, params: sampling)
                 if stats.tokensPerSecond > 0, stats.tokens >= 24 { var m = app.library.active ?? model; m.measuredTPS = stats.tokensPerSecond; app.library.update(m) }
                 messages[idx].stats = stats
+                engineLog(MemoryGauge.describe())
                 engineLog(String(format: "turn: read %d new of %d tok in %.1fs | wrote %d tok at %.1f tok/s | stop=%@ | footprint %d MB | tools=%@",
                                  stats.newPromptTokens, stats.promptTokens, stats.promptSeconds, stats.tokens, stats.tokensPerSecond, stats.stop.rawValue, footprintMB(),
                                  messages[idx].toolCalls.map(\.name).joined(separator: ",")))
