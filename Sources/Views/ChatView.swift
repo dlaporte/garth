@@ -230,6 +230,8 @@ struct ChatView: View {
                 }
             }
             HStack(spacing: 8) {
+                // an unseen, zero-width chip holds the row's height, so the page does not shift when a model shows no chips
+                Chip(icon: "brain", text: "Off", on: false).hidden().frame(width: 0).padding(.trailing, -8).accessibilityHidden(true)
                 if library.active?.supportsThinking ?? true {
                     Menu {
                         Picker("Thinking", selection: $app.settings.think) { ForEach(ThinkMode.allCases) { Text($0.label).tag($0) } }
@@ -240,10 +242,11 @@ struct ChatView: View {
                 if session.temporary { Chip(icon: "eye.slash", text: "Temporary", on: true) }
                 if session.trimmedCount > 0 { Chip(icon: "scissors", text: "Trimmed", on: false).accessibilityLabel("Older messages trimmed from context") }
                 Spacer()
-                if library.active?.kind == .gguf, engine.memoryMB > 0 { MemoryGauge() }
+                // context sits inside and memory outside, so memory does not move when a chat's first reply adds the context gauge
                 if let s = session.messages.last(where: { $0.stats != nil })?.stats {
                     ContextGauge(used: s.contextUsed, size: s.contextSize)
                 }
+                if library.active?.kind == .gguf, engine.memoryMB > 0 { MemoryGauge() }
             }
         }
         .padding(.horizontal).padding(.top, 8).padding(.bottom, 8)
