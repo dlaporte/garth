@@ -75,6 +75,7 @@ final class ModelLibrary: ObservableObject {
         ModelLibrary.loadEnded()
         guard staged != nil || ModelLibrary.markLoads, let i = models.firstIndex(where: { $0.id == id }) else { return }
         models[i].loadKilled = true
+        models[i].context = nil            // back to the recommended window: a larger one may be why iOS closed the app
         engineLog("model \(id) was loading when the app was last closed: held back")
         save()
     }

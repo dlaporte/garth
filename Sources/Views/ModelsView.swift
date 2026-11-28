@@ -295,13 +295,16 @@ struct ModelOptionsView: View {
                         let auto = EngineService.shared.automaticContext(for: m)
                         Section {
                             Picker("Context window", selection: Binding(get: { m.context ?? 0 }, set: { v in var c = m; c.context = v == 0 ? nil : v; library.update(c) })) {
-                                Text("Automatic (\(auto / 1024)K)").tag(0)
+                                Text("Recommended (\(auto / 1024)K)").tag(0)
                                 ForEach(EngineService.shared.contextChoices(for: m), id: \.size) { c in
                                     Text("\(c.size / 1024)K tokens" + (c.size > auto && c.level == .tight ? " · tight" : "")).tag(c.size)
                                 }
                             }
+                            if let chosen = m.context, chosen != auto {
+                                Button("Restore the recommended \(auto / 1024)K") { var c = m; c.context = nil; library.update(c) }
+                            }
                         } footer: {
-                            Text("Automatic is the largest window Garth is confident fits this iPhone's memory with this model. A larger window remembers more of the conversation and uses more memory; only sizes this model was trained for and that should fit are listed. Above Automatic, and above all on a size marked tight, iOS may close Garth in a long chat. The model reloads on the next message.")
+                            Text("Recommended is \(auto / 1024)K for this model on this iPhone: the largest window Garth is confident will stay stable. A larger window remembers more of the conversation and uses more memory; only sizes this model was trained for and that should fit are listed. Above the recommended size, and above all on one marked tight, iOS may close Garth in a long chat. The model reloads on the next message.")
                         }
                     }
                     if bonsai {
