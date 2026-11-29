@@ -304,7 +304,7 @@ struct ModelOptionsView: View {
                         Section {
                             Picker("Context window", selection: Binding(get: { m.context ?? 0 }, set: { v in var c = m; c.context = v == 0 ? nil : v; library.update(c) })) {
                                 let choices = EngineService.shared.contextChoices(for: m)
-                                Text("Recommended (\(auto / 1024)K" + (choices.first { $0.size == auto }.map { " · \($0.percent)" } ?? "") + ")").tag(0)
+                                Text("Recommended (\(auto / 1024)K)").tag(0)
                                 ForEach(choices, id: \.size) { c in Text("\(c.size / 1024)K · \(c.percent)").tag(c.size) }
                             }
                         } footer: {

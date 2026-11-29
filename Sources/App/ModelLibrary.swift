@@ -97,7 +97,8 @@ final class ModelLibrary: ObservableObject {
         for m in models where m.kind == .gguf {
             guard let repo = m.repo, let sha = m.sha256, let file = m.file else { continue }
             if let staged { if m.id.lowercased().contains(staged) { var c = m; c.upstreamChanged = true; update(c) }; continue }
-            if let t = m.upstreamChecked, Date().timeIntervalSince(t) < 86_400 { continue }
+            // once a day, except that a model already flagged is checked again each time, so a flag never outlives its cause
+            if m.upstreamChanged != true, let t = m.upstreamChecked, Date().timeIntervalSince(t) < 86_400 { continue }
             guard let r = try? await HFClient.repo(repo),
                   let now = r.files.first(where: { ($0.name as NSString).lastPathComponent == file })?.sha256 else { continue }
             guard var c = models.first(where: { $0.id == m.id }) else { continue }

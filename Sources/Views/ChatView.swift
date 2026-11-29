@@ -390,7 +390,8 @@ struct ChatView: View {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         if let type = UTType(filenameExtension: url.pathExtension), type.conforms(to: .image) {
-            if let img = UIImage(contentsOfFile: url.path) { requireVision { addImage(img) } }
+            // read now, while the file may be reached; shrunk like a library photo, never decoded at full size
+            if let d = try? Data(contentsOf: url) { requireVision { Task { await addImage(data: d) } } }
             return
         }
         var text = ""

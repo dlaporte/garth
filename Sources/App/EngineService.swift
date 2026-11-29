@@ -66,8 +66,8 @@ final class EngineService: ObservableObject {
         guard share > EngineService.photoLimit else { return nil }
         engineLog(String(format: "photo refused: would reach %.0f%% of the memory limit", share * 100))
         let auto = automaticContext(for: m)
-        return "There is not enough memory left for a photo: it would take Garth to about \(Int((share * 100).rounded()))% of what this iPhone allows, and iOS would close the app."
-            + (loadedContext > auto ? " \(m.name) is using a \(loadedContext / 1024)K context window. Choose the recommended \(auto / 1024)K in its options, then try again." : " Try a smaller model.")
+        return loadedContext > auto ? "Not enough memory for a photo at a \(loadedContext / 1024)K context window. Switch \(m.name) to \(auto / 1024)K in Models and try again."
+                                    : "Not enough memory for a photo with \(m.name). Try a smaller model."
     }
 
     func refreshFiles() {

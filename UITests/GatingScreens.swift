@@ -32,11 +32,19 @@ final class GatingScreens: XCTestCase {
         let anyway = app.buttons["Download anyway"]
         if anyway.waitForExistence(timeout: 4) {
             shot("asks-first")
-            app.buttons["Cancel"].firstMatch.tap()
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()        // the question has no Cancel button; a tap outside declines
         } else {
             XCTFail("no question before an untested download")
             if app.buttons["Cancel"].firstMatch.waitForExistence(timeout: 3) { app.buttons["Cancel"].firstMatch.tap() }     // stop the download it started
         }
+
+        // a photo refused for lack of memory (the reading is staged)
+        launch(["GARTH_MOCK_MEM": "98", "GARTH_ASK": "Say hi.", "GARTH_TEMP": "1"], wait: 25)
+        let add = app.buttons.matching(NSPredicate(format: "label IN {'Add', 'Attach', 'Add attachment'}")).firstMatch
+        if add.waitForExistence(timeout: 3) { add.tap() } else { app.buttons.element(boundBy: 0).tap() }
+        let take = app.buttons["Take Photo"]
+        if take.waitForExistence(timeout: 3) { take.tap(); Thread.sleep(forTimeInterval: 1.5); shot("photo-refused"); if app.buttons["OK"].waitForExistence(timeout: 2) { app.buttons["OK"].tap() } }
+        else { shot("photo-refused-menu-missing") }
 
         // installed models, one model's options and its context window choices
         launch(["GARTH_SCREEN": "models", "GARTH_STALE": "nemotron"], wait: 4); shot("installed")
