@@ -41,7 +41,7 @@ struct SettingsView: View {
                         LabeledContent("Tools", value: "\(ToolsSettingsView.count(app.settings.tools).on) of \(ToolsSettingsView.count(app.settings.tools).all) on")
                     }
                     NavigationLink { MemorySettingsView() } label: {
-                        LabeledContent("Memory", value: !app.settings.tools.memory ? "Off" : app.memories.isEmpty ? "Nothing saved" : "\(app.memories.count) saved")
+                        LabeledContent("Memories", value: !app.settings.tools.memory ? "Off" : app.memories.isEmpty ? "Nothing saved" : "\(app.memories.count) saved")
                     }
                     Picker("Max reply length", selection: $app.settings.maxTokens) {
                         Text("Short (512)").tag(512); Text("Medium (1024)").tag(1024); Text("Long (2048)").tag(2048); Text("Very long (4096)").tag(4096)
@@ -227,7 +227,7 @@ struct ToolsSettingsView: View {
                 if ToolRegistry.homeAndHealthAvailable { Toggle(isOn: $app.settings.tools.health) { Label("Health and activity", systemImage: "heart.fill") } }
             }
             Section("What Garth remembers") {
-                Toggle(isOn: $app.settings.tools.memory) { Label("Memory", systemImage: "brain") }
+                Toggle(isOn: $app.settings.tools.memory) { Label("Memories", systemImage: "brain") }
                 Toggle(isOn: $app.settings.tools.chatSearch) { Label("Search past chats", systemImage: "text.magnifyingglass") }
             }
             Section("Actions on this iPhone") {
@@ -263,7 +263,7 @@ struct MemorySettingsView: View {
     var body: some View {
         Form {
             if !app.settings.tools.memory {
-                Section { Text("Memory is turned off in Tools, so Garth is not using these.").font(.footnote).foregroundStyle(.secondary) }
+                Section { Text("Memories are turned off in Tools, so Garth is not using these.").font(.footnote).foregroundStyle(.secondary) }
             }
             Section {
                 ForEach(app.memories, id: \.self) { Text($0) }.onDelete { app.memories.remove(atOffsets: $0) }
@@ -274,6 +274,6 @@ struct MemorySettingsView: View {
                 }
             } footer: { Text("Shared with every chat. You can also say \"remember that…\" in a conversation. Swipe a line to remove it.") }
         }
-        .navigationTitle("Memory").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Memories").navigationBarTitleDisplayMode(.inline)
     }
 }

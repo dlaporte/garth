@@ -142,14 +142,14 @@ final class GarthUITests: XCTestCase {
         editor.tap(); editor.typeText(" Always answer as a chef.")
         app.navigationBars["Instructions"].buttons.firstMatch.tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Your own' OR value CONTAINS 'Your own'")).firstMatch.waitForExistence(timeout: 5))
-        // memory has its own screen
-        list.staticTexts["Memory"].firstMatch.tap()
+        // memories have their own screen
+        list.staticTexts["Memories"].firstMatch.tap()
         let add = app.textFields["Add something to remember"]
         XCTAssertTrue(add.waitForExistence(timeout: 5))
         add.tap(); add.typeText("I like tea")
         app.buttons["Add"].tap()
         XCTAssertTrue(app.staticTexts["I like tea"].waitForExistence(timeout: 3))
-        app.navigationBars["Memory"].buttons.firstMatch.tap()
+        app.navigationBars["Memories"].buttons.firstMatch.tap()
         for _ in 0..<8 where !app.buttons["Delete all chats"].isHittable { list.swipeDown() }
         XCTAssertTrue(app.buttons["Delete all chats"].exists)
         // rows keep their normal height (the Chat titles row once grew to fill the screen)
