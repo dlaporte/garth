@@ -145,8 +145,7 @@ final class ChatSession: ObservableObject, Identifiable {
         let settings = app.settings
         guard let model = app.library.active else { fail("No model is installed yet. Add one from Models."); return }
         let think = model.supportsThinking ? settings.think : .off
-        // The summary goes last, so the instructions before it stay in the model's memory when it changes.
-        let system = app.systemPrompt(for: persona) + (summary.isEmpty ? "" : "\n\nEarlier in this conversation (a summary of messages you can no longer see):\n" + summary)
+        let system = app.systemPrompt(for: persona)
         let tools = app.tools(for: model)
         let summarises = model.kind == .gguf && settings.autoCompact
         let sampling = app.library.sampling(for: model, maxTokens: settings.maxTokens)
@@ -320,14 +319,18 @@ final class ChatSession: ObservableObject, Identifiable {
     /// The saved chat keeps every message. If this fails or is stopped, nothing changes and the older messages are
     /// simply dropped when the window does fill.
     private func summariseOlder(system: String, tools: [ToolSpec], params: SamplingParams) async {
-        guard let lastUser = messages.lastIndex(where: { $0.role == .user }), windowStart < lastUser else { return }
-        var next = windowStart + max(1, (lastUser - windowStart + 1) / 2)
-        while next < lastUser && messages[next].role != .user { next += 1 }
-        next = min(next, lastUser)
-        guard next > windowStart else { return }
+        // The note covers everything so far, so only the latest exchanges stay beside it: the last two, or just the last
+        // when two would still be most of the window. What stays has to be read again, and reading is the slow part.
+        let users = messages.indices.filter { $0 >= windowStart && messages[$0].role == .user }
+        guard let lastUser = users.last, windowStart < lastUser else { return }
+        let size = { (from: Int) in self.messages[from...].reduce(0) { $0 + $1.content.count } }
+        let all = max(1, size(windowStart))
+        var next = users.count >= 2 ? users[users.count - 2] : lastUser
+        if size(next) * 2 > all { next = lastUser }
+        guard next > windowStart, size(next) * 2 <= all else { engineLog("summary skipped: the latest exchange alone is most of the window"); return }
         phase = "Compacting earlier messages…"; progress = nil
-        let ask = Message(role: .user, content: "Before we go on, write a note for your own later reference, in under 120 words. First line: anything I asked you to remember, word for word. Then: each topic we covered and any decision or number that matters, one short line each, from the first to the latest. Include anything from an earlier summary in your instructions. Do not use any tools. Write only the note.")
-        let window = Array(messages[windowStart...]) + [ask]
+        let ask = Message(role: .user, content: "Before we go on, write a note for your own later reference, in under 120 words. First line: anything I asked you to remember, word for word. Then: each topic we covered and any decision or number that matters, one short line each, from the first to the latest. Include anything from an earlier summary at the start of our conversation. Do not use any tools. Write only the note.")
+        let window = withSummary(Array(messages[windowStart...])) + [ask]
         var short = params; short.maxTokens = min(params.maxTokens, 260)
         let store = app.store
         let acc = RawAccumulator()
@@ -366,6 +369,16 @@ final class ChatSession: ObservableObject, Identifiable {
         } catch { engineLog("summary failed: \(error)") }
     }
 
+    /// The window as the model is shown it: the summary of what came before rides at the head of the first message.
+    /// It is kept out of the instructions on purpose, so those stay in the model's memory (and in their saved copy,
+    /// which is what makes a chat start fast) when the summary changes.
+    private func withSummary(_ window: [Message]) -> [Message] {
+        guard !summary.isEmpty, let i = window.firstIndex(where: { $0.role == .user }) else { return window }
+        var w = window
+        w[i].content = "(Earlier in this conversation, summarised by you. You can no longer see those messages.)\n\(summary)\n(End of summary.)\n\n" + w[i].content
+        return w
+    }
+
     private func fail(_ msg: String) { error = msg; engineLog("failed: " + msg) }
 
     /// Generates into messages[index], shrinking the window and retrying if the context overflows.
@@ -379,7 +392,7 @@ final class ChatSession: ObservableObject, Identifiable {
         parser = template.map { t in { raw, partial in t.parse(raw, partial: partial) } }
         let vision = engine.visionAvailable
         while true {
-            let window = Array(messages[windowStart..<index])
+            let window = withSummary(Array(messages[windowStart..<index]))
             let musing = Musing.random()        // shown while the model reads the conversation, before it writes
             phase = musing; progress = 0
             // A long read with little conversation to read can only be the model's instructions: say so, since it looks like a stall.
