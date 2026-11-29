@@ -92,8 +92,10 @@ final class EngineService: ObservableObject {
         return c
     }
 
-    private var headers: [String: GGUFInfo] = [:]      // file headers already read, by file name and size
-    private func header(_ m: ModelRef) -> GGUFInfo? {
+    /// File headers already read, by file name and size. A model's file is read once and never again while it is loaded:
+    /// opening the file of the model in memory a second time got the app closed by iOS (a window change mid-chat did that).
+    private var headers: [String: GGUFInfo] = [:]
+    func header(_ m: ModelRef) -> GGUFInfo? {
         guard let f = m.file else { return nil }
         let key = "\(f) \(m.bytes)"
         if let h = headers[key] { return h }
@@ -182,7 +184,8 @@ final class EngineService: ObservableObject {
             library.scan(); throw EngineError.loadFailed("the model file is no longer on this iPhone")
         }
         if let why = library.blocked(m) { state = .failed(why); throw EngineError.loadFailed(why) }
-        if let why = Device.tooLarge(m) { state = .failed(why); throw EngineError.loadFailed(why) }
+        // a model already in memory has shown that it fits; only its window is changing
+        if loadedModelID != m.id, let why = Device.tooLarge(m) { state = .failed(why); throw EngineError.loadFailed(why) }
         state = .loading
         ModelLibrary.loadStarted(m.id)
         let vision = library.mmprojURL(for: m)

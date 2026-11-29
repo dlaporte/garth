@@ -376,6 +376,16 @@ final class ImageSheet: NSObject, ImagePlaygroundViewController.Delegate {
 }
 
 enum ImagePrep {
+    /// The same, straight from a photo's file data. The full-size picture is never decoded (a 48-megapixel photo would
+    /// take about 200 MB that way): ImageIO reads it at the small size directly.
+    static func jpeg(data: Data, maxSide: CGFloat = 896) -> Data? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+        let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                                     kCGImageSourceThumbnailMaxPixelSize: maxSide, kCGImageSourceShouldCacheImmediately: true]
+        guard let small = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
+        return jpeg(UIImage(cgImage: small), maxSide: maxSide)
+    }
+
     /// Downscales to keep image tokens (and reading time) reasonable.
     static func jpeg(_ image: UIImage, maxSide: CGFloat = 896) -> Data? {
         let s = min(1, maxSide / max(image.size.width, image.size.height))

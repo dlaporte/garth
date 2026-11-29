@@ -30,7 +30,7 @@ enum Device {
     /// Why an installed model is certain not to fit: its own file header, the smallest window, and still more than
     /// this iPhone gives the GPU. Loading it would end with iOS closing the app. Nil when it may fit.
     static func tooLarge(_ m: ModelRef) -> String? {
-        guard m.kind == .gguf, m.bytes > 0, let f = m.file, let info = try? GGUFHeader.read(local: ModelLibrary.url(f)) else { return nil }
+        guard m.kind == .gguf, m.bytes > 0, let f = m.file, let info = EngineService.shared.header(m) else { return nil }
         let b = budget
         let e = FitEstimator.estimate(modelBytes: m.bytes, mmprojBytes: m.mmprojBytes, context: 4096, info: info, parameterCount: m.parameterCount,
                                       budget: b, compact: ModelRef.isBonsai25(f) ? nil : false)

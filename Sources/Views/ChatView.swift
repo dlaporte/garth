@@ -29,6 +29,7 @@ struct ChatView: View {
     @State private var editText = ""
     @State private var showEdit = false
     @State private var readingFile = false
+    @State private var addingPhotos = false
     @State private var pinned = true
     @State private var userScrolling = false
     @FocusState private var focused: Bool
@@ -113,35 +114,66 @@ struct ChatView: View {
         .onDisappear { if dictation.listening { dictation.stop() } }
     }
 
+    /// Test hook GARTH_TESTIMAGE: a generated picture (three coloured shapes and the number 42), at the largest size a photo is sent at.
+    static func testImage() -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 1200, height: 900)).image { c in
+            UIColor.systemTeal.setFill(); c.fill(CGRect(x: 0, y: 0, width: 1200, height: 900))
+            UIColor.systemRed.setFill(); c.cgContext.fillEllipse(in: CGRect(x: 110, y: 220, width: 380, height: 380))
+            UIColor.systemYellow.setFill(); c.fill(CGRect(x: 680, y: 260, width: 380, height: 300))
+            ("42" as NSString).draw(at: CGPoint(x: 500, y: 620), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 180), .foregroundColor: UIColor.white])
+        }
+    }
+
+    /// Test hook GARTH_ASKS: more turns (| separated), each sent when the reply before it has finished. A turn that starts
+    /// with "photo:" attaches the test picture; "ctx:32768" changes the model's context window instead of asking anything.
+    private static var followedUp = false
+    private func followUps() {
+        guard let more = ProcessInfo.processInfo.environment["GARTH_ASKS"], !ChatView.followedUp else { return }
+        ChatView.followedUp = true
+        Task { @MainActor in
+            for q in more.split(separator: "|").map(String.init) {
+                while session.generating { try? await Task.sleep(for: .milliseconds(300)) }
+                try? await Task.sleep(for: .milliseconds(500))
+                if q.hasPrefix("ctx:"), var m = library.active { m.context = Int(q.dropFirst(4)); library.update(m); engineLog("test: context window set to \(q.dropFirst(4))"); continue }
+                if q.hasPrefix("library:") {       // "library:2:question": the two most recent photos in the library, at full size, added the way the picker adds them
+                    let parts = q.split(separator: ":", maxSplits: 2).map(String.init)
+                    let opts = PHFetchOptions(); opts.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]; opts.fetchLimit = Int(parts[1]) ?? 1
+                    let assets = PHAsset.fetchAssets(with: .image, options: opts)
+                    for i in 0..<assets.count {
+                        let asset = assets.object(at: i)
+                        let ro = PHImageRequestOptions(); ro.isNetworkAccessAllowed = true; ro.deliveryMode = .highQualityFormat; ro.version = .current
+                        let t0 = Date()
+                        let d: Data? = await withCheckedContinuation { k in PHImageManager.default().requestImageDataAndOrientation(for: asset, options: ro) { data, _, _, _ in k.resume(returning: data) } }
+                        engineLog("test: library photo \(asset.pixelWidth)x\(asset.pixelHeight), \((d?.count ?? 0) >> 10) KB, fetched in \(String(format: "%.1f", Date().timeIntervalSince(t0)))s; " + MemoryGauge.describe())
+                        if let d { await addImage(data: d) }
+                        engineLog("test: after adding; " + MemoryGauge.describe())
+                    }
+                    let atts = pending; pending = []
+                    engineLog("test: sending with \(atts.count) library photo(s)")
+                    session.send(parts.count > 2 ? parts[2] : "What is in this photo?", attachments: atts)
+                } else if q.hasPrefix("photo:") {
+                    addImage(ChatView.testImage())
+                    let atts = pending; pending = []
+                    engineLog("test: sending with \(atts.count) photo(s)")
+                    session.send(String(q.dropFirst(6)), attachments: atts)
+                } else { session.send(q) }
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+            engineLog("test: follow-ups done")
+        }
+    }
+
     private func consumePending() {
         if let q = app.pendingAsk, ProcessInfo.processInfo.environment["GARTH_TESTIMAGE"] != nil {
             // test hook: attach a generated picture (three coloured shapes and the number 42)
             app.pendingAsk = nil
-            let img = UIGraphicsImageRenderer(size: CGSize(width: 640, height: 480)).image { c in
-                UIColor.systemTeal.setFill(); c.fill(CGRect(x: 0, y: 0, width: 640, height: 480))
-                UIColor.systemRed.setFill(); c.cgContext.fillEllipse(in: CGRect(x: 60, y: 120, width: 200, height: 200))
-                UIColor.systemYellow.setFill(); c.fill(CGRect(x: 360, y: 140, width: 200, height: 160))
-                ("42" as NSString).draw(at: CGPoint(x: 270, y: 330), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 96), .foregroundColor: UIColor.white])
-            }
-            addImage(img)
+            addImage(ChatView.testImage())
             let atts = pending; pending = []
             session.send(q, attachments: atts)
+            followUps()
             return
         }
-        if let q = app.pendingAsk {
-            app.pendingAsk = nil; session.send(q)
-            // test hook: more questions (| separated), each sent when the reply before it has finished
-            if let more = ProcessInfo.processInfo.environment["GARTH_ASKS"] {
-                Task { @MainActor in
-                    for q in more.split(separator: "|") {
-                        while session.generating { try? await Task.sleep(for: .milliseconds(300)) }
-                        try? await Task.sleep(for: .milliseconds(500))
-                        session.send(String(q))
-                        try? await Task.sleep(for: .milliseconds(500))
-                    }
-                }
-            }
-        }
+        if let q = app.pendingAsk { app.pendingAsk = nil; session.send(q); followUps() }
         if let q = app.pendingDraft { app.pendingDraft = nil; draft = q }
         if let want = ProcessInfo.processInfo.environment["GARTH_SWITCH"]?.lowercased() {   // test hook: after the first reply, switch model and ask again
             Task { @MainActor in
@@ -172,6 +204,10 @@ struct ChatView: View {
                 Spacer()
                 Button { session.error = nil } label: { Image(systemName: "xmark") }.foregroundStyle(.secondary)
             }.padding(10).background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12)).padding(.horizontal).padding(.top, 6)
+        }
+        if addingPhotos {
+            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Adding photo…"); Spacer() }
+                .font(.caption).foregroundStyle(.secondary).padding(.horizontal).padding(.top, 6)
         }
         if readingFile {
             HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Reading scanned pages…"); Spacer() }
@@ -330,10 +366,23 @@ struct ChatView: View {
     }
 
     private func addPhotos(_ items: [PhotosPickerItem]) async {
+        guard !items.isEmpty else { return }
+        addingPhotos = true                 // a photo kept in iCloud has to be fetched first, which can take a while
+        defer { addingPhotos = false }
         for item in items {
-            if let d = try? await item.loadTransferable(type: Data.self), let img = UIImage(data: d) { addImage(img) }
+            if let d = try? await item.loadTransferable(type: Data.self) { await addImage(data: d) }
+            else { notice = "That photo could not be loaded." }
         }
         photoItems = []
+    }
+
+    /// Adds a photo from its file data, shrinking it off the main thread without ever decoding it at full size.
+    private func addImage(data: Data) async {
+        if let why = engine.photoBlocked(adding: pending.filter { $0.kind == .image }.count + 1) { notice = why; return }
+        guard let small = await Task.detached(priority: .userInitiated, operation: { ImagePrep.jpeg(data: data) }).value else { notice = "That photo could not be read."; return }
+        let a = Attachment(kind: .image, name: "Image")
+        app.store.saveImage(small, id: a.id)
+        pending.append(a)
     }
 
     private func addFile(_ result: Result<[URL], Error>) {

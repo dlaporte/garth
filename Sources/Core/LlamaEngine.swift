@@ -1,4 +1,5 @@
 import Foundation
+import Metal
 import llama
 
 enum EngineError: Error, CustomStringConvertible {
@@ -86,7 +87,10 @@ final class LlamaEngine {
 
     func load(modelPath: String, mmprojPath: String?, nCtx: Int32, nGpuLayers: Int32 = 99, nBatch: Int32 = 32, compactCache: Bool = false) throws {
         _ = LlamaEngine.backend
+        let replacing = model != nil
+        if replacing { engineLog("load: freeing the model in memory first") }
         unload()
+        if replacing { engineLog("load: freed"); LlamaEngine.waitForRelease() }
         var mp = llama_model_default_params()
         mp.n_gpu_layers = nGpuLayers
         mp.load_mode = LLAMA_LOAD_MODE_MMAP
@@ -94,6 +98,7 @@ final class LlamaEngine {
         guard let m = llama_model_load_from_file(modelPath, mp) else { throw EngineError.loadFailed("the file may be incomplete or damaged, or not a model Garth can read. If it keeps failing, delete it in Models and download it again") }
         model = m
         vocab = llama_model_get_vocab(m)
+        engineLog("load: weights in, creating a \(nCtx)-token context")
         var cp = llama_context_default_params()
         cp.n_ctx = UInt32(nCtx)
         cp.n_batch = UInt32(nBatch)
@@ -110,6 +115,24 @@ final class LlamaEngine {
         self.mmprojPath = mmprojPath
         compact = compactCache
         resetMemory()
+    }
+
+    /// Freed graphics memory is not handed back at once. Loading the next model (or the same one with a larger window)
+    /// before it is would briefly hold both, and iOS closes the app for that: seen on the iPhone going from a 16K to a
+    /// 64K window. So wait until the old memory has really gone, or stops shrinking.
+    static func waitForRelease(timeout: TimeInterval = 10) {
+        guard let gpu = MTLCreateSystemDefaultDevice() else { return }
+        let t0 = Date()
+        var last = gpu.currentAllocatedSize, still = 0
+        while Date().timeIntervalSince(t0) < timeout {
+            if last < 300 << 20 { break }
+            Thread.sleep(forTimeInterval: 0.1)
+            let now = gpu.currentAllocatedSize
+            still = now < last ? 0 : still + 1
+            last = now
+            if still >= 15 { break }            // nothing has been released for 1.5 s: this is as low as it goes
+        }
+        engineLog(String(format: "released: graphics %d MB after %.1fs", last >> 20, Date().timeIntervalSince(t0)))
     }
 
     func unload() {
