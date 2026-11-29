@@ -52,6 +52,8 @@ final class LlamaEngine {
     private var ctx: OpaquePointer?
     private var vocab: OpaquePointer?
     private var mctx: OpaquePointer?
+    /// The vision file is loaded with the first photo, not with the model. Read from other threads only as a hint.
+    var visionLoaded: Bool { mctx != nil }
     private var batch = llama_batch()
     private var batchCapacity: Int32 = 0
 

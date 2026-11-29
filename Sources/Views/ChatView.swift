@@ -276,6 +276,7 @@ struct ChatView: View {
     }
 
     private func requireVision(_ go: () -> Void) {
+        if let why = engine.photoBlocked(adding: pending.filter { $0.kind == .image }.count + 1) { notice = why; return }
         if engine.visionAvailable { go() } else { notice = "\(library.active?.name ?? "This model") cannot look at images. Pick a model with photo support, or add its vision file, in Models." }
     }
 
@@ -320,6 +321,8 @@ struct ChatView: View {
     // MARK: attachments
 
     private func addImage(_ image: UIImage) {
+        // each photo is checked as it is added: several picked at once may not all fit
+        if let why = engine.photoBlocked(adding: pending.filter { $0.kind == .image }.count + 1) { notice = why; return }
         guard let data = ImagePrep.jpeg(image) else { return }
         let a = Attachment(kind: .image, name: "Image")
         app.store.saveImage(data, id: a.id)

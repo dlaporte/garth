@@ -48,6 +48,28 @@ final class EngineService: ObservableObject {
     private var library: ModelLibrary { ModelLibrary.shared }
     var visionAvailable: Bool { library.active?.hasVision ?? false }
 
+    /// What one more photo costs in memory beyond the vision file: its processing buffers. Photos are scaled to 896 pixels first.
+    nonisolated static let photoBytes: Double = 150_000_000
+    /// Above this share of either memory limit a photo is refused. iOS closes the app, without warning, when a limit is passed.
+    nonisolated static let photoLimit = 0.95
+
+    /// Why photos cannot be added right now, or nil when there is room. Worked out before the photo is taken in:
+    /// the first photo also loads the model's vision file, which is the larger part of the cost.
+    func photoBlocked(adding count: Int = 1) -> String? {
+        guard !EngineService.mock, state == .ready, let m = library.active, m.kind == .gguf, m.id == loadedModelID else { return nil }
+        let staged = ProcessInfo.processInfo.environment["GARTH_MOCK_MEM"].flatMap { Double($0) }.map { $0 / 100 }       // test hook
+        let free = Double(os_proc_available_memory()), used = Double(footprintMB()) * 1_048_576
+        guard staged != nil || (free > 0 && used > 0) else { return nil }
+        let extra = (engine.visionLoaded ? 0 : Double(m.mmprojBytes) * 1.1) + Double(count) * EngineService.photoBytes
+        let cap = Double(Device.budget.gpuBytes)
+        let share = staged ?? max((used + extra) / (used + free), cap > 0 ? (Double(MemoryGauge.graphicsMB()) * 1_048_576 + extra) / cap : 0)
+        guard share > EngineService.photoLimit else { return nil }
+        engineLog(String(format: "photo refused: would reach %.0f%% of the memory limit", share * 100))
+        let auto = automaticContext(for: m)
+        return "There is not enough memory left for a photo: it would take Garth to about \(Int((share * 100).rounded()))% of what this iPhone allows, and iOS would close the app."
+            + (loadedContext > auto ? " \(m.name) is using a \(loadedContext / 1024)K context window. Choose the recommended \(auto / 1024)K in its options, then try again." : " Try a smaller model.")
+    }
+
     func refreshFiles() {
         if EngineService.mock { if state == .idle { state = .ready; loadedContext = 8192 }; return }
         if library.active == nil { state = .missingModel }

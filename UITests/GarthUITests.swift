@@ -30,6 +30,23 @@ final class GarthUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Regenerate"].waitForExistence(timeout: 30))
     }
 
+    func testGaugeDetails() {
+        app.terminate()
+        app.launchEnvironment["GARTH_MOCK_MEM"] = "73"            // the mock engine has no memory reading of its own
+        app.launch()
+        send("Explain ternary weights")
+        XCTAssertTrue(app.buttons["Regenerate"].waitForExistence(timeout: 30))
+        let memory = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Memory 73 percent'")).firstMatch
+        XCTAssertTrue(memory.waitForExistence(timeout: 5))
+        memory.tap()
+        XCTAssertTrue(app.staticTexts["Memory"].waitForExistence(timeout: 3))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+        let context = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Context '")).firstMatch
+        XCTAssertTrue(context.waitForExistence(timeout: 5))
+        context.tap()
+        XCTAssertTrue(app.staticTexts["Context window"].waitForExistence(timeout: 3))
+    }
+
     func testStopMidReply() {
         send("Explain ternary weights")
         XCTAssertTrue(app.buttons["Stop"].waitForExistence(timeout: 5))

@@ -383,11 +383,13 @@ final class ChatSession: ObservableObject, Identifiable {
             let musing = Musing.random()        // shown while the model reads the conversation, before it writes
             phase = musing; progress = 0
             // A long read with little conversation to read can only be the model's instructions: say so, since it looks like a stall.
-            if window.reduce(0, { $0 + $1.content.count }) < 2000 {
+            // a photo also takes a while to take in, and then the wait is the photo, not the instructions
+            let looking = window.last(where: { $0.role == .user })?.attachments.contains { $0.kind == .image } ?? false
+            if looking || window.reduce(0, { $0 + $1.content.count }) < 2000 {
                 Task { @MainActor [weak self] in
                     try? await Task.sleep(for: .seconds(4))
                     if let self, self.generating, self.phase == musing, self.messages.indices.contains(index), self.messages[index].id == mid {
-                        self.phase = "Reading instructions…"
+                        self.phase = looking ? "Looking at the photo…" : "Reading instructions…"
                     }
                 }
             }
