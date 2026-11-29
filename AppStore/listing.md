@@ -80,7 +80,7 @@ AI,chat,offline,private,local,LLM,assistant,on-device,GGUF,model,voice,bonsai,ge
 Uses only the encryption built into iOS (HTTPS). `ITSAppUsesNonExemptEncryption` is already set to false in the build.
 
 ## Notes for App Review
-A screen recording made on an iPhone 18 Pro Max is attached. It starts at launch and shows downloading a model, chatting, attaching a photo, a tool in use and Settings.
+A screen recording made on an iPhone 18 Pro Max is attached (Garth-screen-recording.mov). It starts at launch and shows the typical use of the app.
 
 1. PURPOSE AND AUDIENCE
 Garth is a private AI chat assistant. The language model runs on the iPhone itself, so conversations are never sent to a server. It is for adults who want an AI assistant without an account, a subscription or their conversations leaving the device, and for people who want to try open models on their own phone. It also works with no connection once a model is downloaded.
