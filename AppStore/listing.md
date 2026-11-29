@@ -87,10 +87,10 @@ Garth is a private AI chat assistant. The language model runs on the iPhone itse
 
 2. HOW TO USE IT
 There is no account, login or purchase. Nothing needs to be set up beforehand.
-- Open the app, tap the model name at the top, then Manage Models… → Discover. Garth lists open models that fit the device. "Qwen3 1.7B" (about 1.1 GB) downloads quickly over Wi-Fi. Tap it to make it the active model.
+- Open the app, tap the model name at the top, then Manage Models… → Discover. Garth lists open models that fit the device. "gemma-3-4b-it" (about 2.5 GB) downloads over Wi-Fi and can also see pictures. Tap it to make it the active model.
 - Type a message and send it. The reply is written on the device.
-- The + button attaches a photo or file (photos need a model marked as able to see pictures, such as "Ternary Bonsai 2 4B").
-- With the Tools chip under the message box on, "remind me to water the plants tomorrow" shows a tool in use (iOS asks for Reminders permission).
+- The + button attaches a photo or file. Ask a question about the photo.
+- Tools need a model that supports them, such as "Qwen3 1.7B" (about 1.1 GB). With one active and the Tools chip under the message box on, "remind me to water the plants tomorrow" shows a tool in use (iOS asks for Reminders permission).
 - On a device with Apple Intelligence switched on, Apple's on-device model is also listed and works without any download.
 - Settings holds instructions for how Garth answers, the switch for each tool, memories, voice and "Delete all chats".
 
