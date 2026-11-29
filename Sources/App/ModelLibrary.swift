@@ -89,6 +89,34 @@ final class ModelLibrary: ObservableObject {
         if let id, models.contains(where: { $0.id == id }) { closedWith = id; engineLog("closed while using \(id) at a large window") }
     }
 
+    /// Asks Hugging Face, at most once a day per model, whether the file a model came from has been replaced there.
+    /// Publishers do replace files under the same name; the installed copy is untouched, but the user should know that
+    /// what is offered for download now is not what they have (and not what was tested).
+    func checkUpstream() async {
+        let staged = ProcessInfo.processInfo.environment["GARTH_STALE"]?.lowercased()      // test hook: as if this model's file had been replaced
+        for m in models where m.kind == .gguf {
+            guard let repo = m.repo, let sha = m.sha256, let file = m.file else { continue }
+            if let staged { if m.id.lowercased().contains(staged) { var c = m; c.upstreamChanged = true; update(c) }; continue }
+            if let t = m.upstreamChecked, Date().timeIntervalSince(t) < 86_400 { continue }
+            guard let r = try? await HFClient.repo(repo),
+                  let now = r.files.first(where: { ($0.name as NSString).lastPathComponent == file })?.sha256 else { continue }
+            guard var c = models.first(where: { $0.id == m.id }) else { continue }
+            c.upstreamChanged = now.lowercased() != sha.lowercased(); c.upstreamChecked = Date()
+            if c.upstreamChanged == true { engineLog("model \(m.id): the publisher has replaced its file") }
+            update(c)
+        }
+    }
+
+    /// Bytes used by the models and their vision files, and by saved copies of the instructions (which make a new chat start fast).
+    var storage: (models: Int64, cache: Int64) {
+        let fm = FileManager.default
+        let size = { (dir: URL, keep: (URL) -> Bool) -> Int64 in
+            ((try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey])) ?? []).filter(keep)
+                .reduce(Int64(0)) { $0 + Int64((try? $1.resolvingSymlinksInPath().resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+        }
+        return (size(ChatStore.documents) { $0.pathExtension.lowercased() == "gguf" }, size(ChatStore.shared.cacheDir) { _ in true })
+    }
+
     private func reapLoadMarker() {
         let staged = ProcessInfo.processInfo.environment["GARTH_LOADKILLED"]       // test hook: as if this model's load had been cut short
         guard let id = staged ?? UserDefaults.standard.string(forKey: ModelLibrary.loadMarker) else { return }

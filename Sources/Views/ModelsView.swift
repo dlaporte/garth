@@ -149,6 +149,7 @@ struct ModelsView: View {
                                             else { FitTag(level: Device.fit(file: m.file ?? "", bytes: m.bytes, mmproj: m.mmprojBytes, trained: m.trainedContext, params: m.parameterCount).level) }
                                             if let t = m.measuredTPS { Text(String(format: "%.0f tok/s measured", t)).font(.caption2).foregroundStyle(.tertiary) }
                                         }
+                                        if m.upstreamChanged == true { StatusTag(text: "Publisher has replaced this file", color: .blue) }
                                     }
                                 }
                                 Spacer()
@@ -165,6 +166,13 @@ struct ModelsView: View {
                 } header: { Text("On this iPhone") } footer: {
                     Text("Tap a model to use it. One model is loaded at a time; switching reloads on the next message.")
                 }
+                Section("Storage") {
+                    let used = library.storage
+                    LabeledContent("Models", value: ModelRef.sizeText(used.models))
+                    if used.cache > 0 { LabeledContent("Saved instructions", value: ModelRef.sizeText(used.cache)) }
+                    LabeledContent("Free on this iPhone", value: ModelRef.sizeText(Downloader.freeBytes))
+                }
+                .task { await library.checkUpstream() }
             }
             if !dl.progress.isEmpty || !dl.verifying.isEmpty || !dl.errors.isEmpty {
                 Section("Downloads") {
@@ -314,6 +322,11 @@ struct ModelOptionsView: View {
                         if let p = m.parameterCount, p > 0 { LabeledContent("Parameters", value: String(format: "%.1f billion", Double(p) / 1e9)) }
                         if let t = m.trainedContext { LabeledContent("Trained window", value: "\(t) tokens") }
                         if let r = m.repo { LabeledContent("Source", value: r) }
+                        if m.upstreamChanged == true {
+                            Text("The publisher has replaced this file since you downloaded it. Your copy is unchanged and keeps working. The file offered now is a different one"
+                                 + (ModelCatalog.verified(repo: m.repo ?? "", file: m.file ?? "", sha256: m.sha256) != nil ? "; yours is the one tested in Garth." : "."))
+                                .foregroundStyle(.secondary)
+                        }
                         if let t = m.measuredTPS { LabeledContent("Measured speed", value: String(format: "%.0f tokens per second", t)) }
                     }
                     .font(.footnote)
