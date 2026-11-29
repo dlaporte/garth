@@ -40,7 +40,20 @@ struct SettingsView: View {
                         Text("Short (512)").tag(512); Text("Medium (1024)").tag(1024); Text("Long (2048)").tag(2048); Text("Very long (4096)").tag(4096)
                     }
                     Toggle("Auto-compact", isOn: $app.settings.autoCompact)
-                } header: { Text("Replies") } footer: {
+                    LabeledContent("Chat titles") {
+                        // a plain row, not a Label: inside a form row a Label's content grew to fill the screen
+                        HStack(spacing: 6) {
+                            if !Titler.shared.ready { Image(systemName: "exclamationmark.triangle.fill") }
+                            Text(titlesText)
+                        }
+                        .foregroundStyle(Titler.shared.ready ? Color.secondary : .orange)
+                    }
+                    if !Titler.shared.ready, downloads.progress[Titler.file] == nil, !downloads.verifying.contains(Titler.file) {
+                        if let e = downloads.errors[Titler.file] { Text(e).font(.footnote).foregroundStyle(.secondary) }
+                        Button("Download titling model (\(ModelRef.sizeText(Titler.bytes)))") { Titler.shared.fetchIfNeeded() }
+                    }
+                    Button("Delete all chats", role: .destructive) { confirmDelete = true }
+                } header: { Text("Chats") } footer: {
                     Text("Auto-compact: when a chat nearly fills the model's context window, the model summarises the older messages before they leave it. Off, they are simply dropped.")
                 }
 
@@ -107,22 +120,9 @@ struct SettingsView: View {
 
                 Section {
                     Toggle("Haptics", isOn: $app.settings.haptics)
-                    LabeledContent("Chat titles") {
-                        // a plain row, not a Label: inside a form row a Label's content grew to fill the screen
-                        HStack(spacing: 6) {
-                            if !Titler.shared.ready { Image(systemName: "exclamationmark.triangle.fill") }
-                            Text(titlesText)
-                        }
-                        .foregroundStyle(Titler.shared.ready ? Color.secondary : .orange)
-                    }
-                    if !Titler.shared.ready, downloads.progress[Titler.file] == nil, !downloads.verifying.contains(Titler.file) {
-                        if let e = downloads.errors[Titler.file] { Text(e).font(.footnote).foregroundStyle(.secondary) }
-                        Button("Download titling model (\(ModelRef.sizeText(Titler.bytes)))") { Titler.shared.fetchIfNeeded() }
-                    }
                     Link("Privacy policy", destination: URL(string: "https://davidlaporte.org/garth/privacy/")!)
                     Link("Support", destination: URL(string: "https://davidlaporte.org/garth/support/")!)
                     NavigationLink("Acknowledgements") { AcknowledgementsView() }
-                    Button("Delete all chats", role: .destructive) { confirmDelete = true }
                     TextField("Model fixes list (optional https link)", text: Binding(get: { app.settings.profilesURL ?? "" }, set: { app.settings.profilesURL = $0.isEmpty ? nil : $0 }))
                         .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).font(.footnote)
                         .onSubmit { if let u = app.settings.profilesURL { Task { await library.loadRemoteProfiles(from: u) } } }
