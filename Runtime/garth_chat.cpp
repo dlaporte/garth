@@ -375,6 +375,14 @@ GARTH_API struct llama_sampler * garth_chat_grammar(garth_chat * c) {
     }
 }
 
+GARTH_API int garth_chat_grammar_state(const struct llama_sampler * smpl) {
+    if (!smpl || smpl->iface != &guarded_iface) {
+        return 0;
+    }
+    const auto * g = (const guarded_grammar *) smpl->ctx;
+    return (g->failed ? 1 : 0) | (g->holding ? 2 : 0);
+}
+
 GARTH_API void garth_chat_string_free(char * s) {
     free(s);
 }

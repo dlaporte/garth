@@ -6,7 +6,9 @@
 #include "llama.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <string>
+#include <vector>
 
 static const char * MESSAGES =
     R"([{"role":"system","content":"You are Garth."},{"role":"user","content":"Hi"},)"
@@ -34,6 +36,58 @@ static void parse_both(garth_chat * chat, const std::string & text) {
     show("parse (complete)", garth_chat_parse(chat, text.c_str(), false));
     const std::string part = text.substr(0, text.size() * 2 / 3);
     show("parse (partial, first two thirds)", garth_chat_parse(chat, part.c_str(), true));
+}
+
+// Feeds text to the grammar sampler token by token, as generation would.
+static void feed(llama_sampler * g, const llama_vocab * vocab, const std::string & text) {
+    std::vector<llama_token> toks(text.size() + 8);
+    const int n = llama_tokenize(vocab, text.c_str(), (int32_t) text.size(), toks.data(), (int32_t) toks.size(), false, true);
+    for (int i = 0; i < n; i++) {
+        llama_sampler_accept(g, toks[i]);
+    }
+}
+
+// How many tokens the grammar currently rules out: 0 while it is not constraining.
+static int ruled_out(llama_sampler * g, const llama_vocab * vocab) {
+    const int n = llama_vocab_n_tokens(vocab);
+    std::vector<llama_token_data> data(n);
+    for (int i = 0; i < n; i++) {
+        data[i] = { i, 0.0f, 0.0f };
+    }
+    llama_token_data_array arr = { data.data(), (size_t) n, -1, false };
+    llama_sampler_apply(g, &arr);
+    int out = 0;
+    for (int i = 0; i < n; i++) {
+        out += data[i].logit < -1e30f;
+    }
+    return out;
+}
+
+static void grammar_checks(garth_chat * chat, const llama_vocab * vocab, const std::string & call_open, const std::string & think_open, const std::string & think_close) {
+    printf("--- grammar\n");
+    llama_sampler * g = garth_chat_grammar(chat);
+    if (!g) {
+        printf("no lazy grammar for this template\n");
+        return;
+    }
+    // 1. reasoning that mentions the call tag must not switch the grammar on
+    const bool forced = garth_chat_grammar_state(g) & 2;
+    if (!forced) {
+        feed(g, vocab, think_open);
+    }
+    printf("standing aside during reasoning: %s%s\n", (garth_chat_grammar_state(g) & 2) ? "yes" : "NO", forced ? " (reasoning opened by the prompt)" : "");
+    feed(g, vocab, "I could call a tool here: " + call_open + " but first, think.");
+    printf("ruled out while reasoning: %d\n", ruled_out(g, vocab));
+    feed(g, vocab, think_close);
+    printf("back after reasoning: %s, ruled out before any call: %d\n", (garth_chat_grammar_state(g) & 2) ? "NO" : "yes", ruled_out(g, vocab));
+    feed(g, vocab, "\n\n");
+    feed(g, vocab, call_open);
+    printf("ruled out once a call starts: %d\n", ruled_out(g, vocab));
+    // 2. tokens the grammar cannot accept must not bring the process down
+    feed(g, vocab, " ]]]] this is not a call }}}} <<<<");
+    printf("after tokens the grammar rejects: still running, gave up = %s\n", (garth_chat_grammar_state(g) & 1) ? "yes" : "no");
+    ruled_out(g, vocab);
+    llama_sampler_free(g);
 }
 
 static std::string request(const std::string & messages, const char * tools, bool thinking, const char * extra = "") {
@@ -82,6 +136,31 @@ int main(int argc, char ** argv) {
     parse_both(chat, open + think_output);
     show("parse (thinking, then tool call)",
          garth_chat_parse(chat, ((forced ? "" : "<think>\n") + ("Use the tool.\n</think>\n\n" + tool_output)).c_str(), false));
+
+    {
+        const auto first = [&](const std::string & key) {
+            size_t at = applied.find(key);
+            if (at == std::string::npos) return std::string();
+            at += key.size();
+            std::string out;
+            for (size_t i = at; i < applied.size() && applied[i] != '"'; i++) {
+                if (applied[i] == '\\' && i + 1 < applied.size()) { i++; out += applied[i] == 'n' ? '\n' : applied[i]; } else { out += applied[i]; }
+            }
+            return out;
+        };
+        const std::string start = first("\"thinking_start_tag\":\""), close = first("\"thinking_end_tags\":[\"");
+        printf("--- reasoning tags reported: start '%s' end '%s'\n", start.c_str(), close.c_str());
+        // what switches this template's grammar on, as the template itself reports it
+        const size_t trig = applied.find("\"grammar_triggers\"");
+        const std::string rest = trig == std::string::npos ? "" : applied.substr(trig);
+        const size_t v = rest.find("\"value\":\"");
+        std::string call;
+        for (size_t i = v == std::string::npos ? rest.size() : v + 9; i < rest.size() && rest[i] != '"'; i++) {
+            if (rest[i] == '\\' && i + 1 < rest.size()) { i++; call += rest[i] == 'n' ? '\n' : rest[i]; } else { call += rest[i]; }
+        }
+        printf("--- call trigger reported: '%s'\n", call.c_str());
+        grammar_checks(chat, llama_model_get_vocab(model), call, start, close);
+    }
 
     show("apply: history with a tool call and its result", garth_chat_apply(chat, request(TOOL_TURN, TOOLS, true).c_str()));
     show("apply: chat_template_kwargs reasoning_effort=low",

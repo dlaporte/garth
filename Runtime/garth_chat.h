@@ -59,6 +59,9 @@ char * garth_chat_parse(garth_chat * c, const char * text, bool is_partial);
 // to frees it).
 struct llama_sampler * garth_chat_grammar(garth_chat * c);
 
+/* For tests: bit 0 set when the grammar gave up after an engine error, bit 1 set while it is standing aside for reasoning. */
+int garth_chat_grammar_state(const struct llama_sampler * smpl);
+
 void garth_chat_string_free(char * s);
 
 #ifdef __cplusplus

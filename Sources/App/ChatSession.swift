@@ -8,7 +8,7 @@ final class ChatSession: ObservableObject, Identifiable {
     @Published var meta: ConversationMeta
     @Published var messages: [Message]
     @Published var generating = false
-    @Published var phase = ""              // "Reading…", "Thinking…", tool names
+    @Published var phase = ""              // a musing while reading, "Thinking…", tool names
     @Published var progress: Double?       // prompt reading progress
     @Published var streamingID: UUID?
     @Published var error: String?
@@ -380,12 +380,13 @@ final class ChatSession: ObservableObject, Identifiable {
         let vision = engine.visionAvailable
         while true {
             let window = Array(messages[windowStart..<index])
-            phase = "Reading…"; progress = 0
+            let musing = Musing.random()        // shown while the model reads the conversation, before it writes
+            phase = musing; progress = 0
             // A long read with little conversation to read can only be the model's instructions: say so, since it looks like a stall.
             if window.reduce(0, { $0 + $1.content.count }) < 2000 {
                 Task { @MainActor [weak self] in
                     try? await Task.sleep(for: .seconds(4))
-                    if let self, self.generating, self.phase == "Reading…", self.messages.indices.contains(index), self.messages[index].id == mid {
+                    if let self, self.generating, self.phase == musing, self.messages.indices.contains(index), self.messages[index].id == mid {
                         self.phase = "Reading instructions…"
                     }
                 }
@@ -497,4 +498,22 @@ final class RawAccumulator: @unchecked Sendable {
     private let lock = NSLock()
     func append(_ s: String) -> String { lock.lock(); defer { lock.unlock() }; text += s; return text }
     var value: String { lock.lock(); defer { lock.unlock() }; return text }
+}
+
+/// What the status line says while the model reads before it writes: a different word each time, some of them plain
+/// ways of saying "thinking", some playful, some made up.
+enum Musing {
+    static let words = [
+        // thinking, more or less
+        "Pondering", "Mulling", "Considering", "Reflecting", "Contemplating", "Deliberating", "Musing", "Ruminating", "Reasoning", "Weighing",
+        "Puzzling", "Cogitating", "Chewing it over", "Turning it over", "Working it out", "Figuring", "Studying", "Surveying", "Digesting", "Gathering thoughts",
+        // playful
+        "Noodling", "Percolating", "Marinating", "Simmering", "Brewing", "Stewing", "Tinkering", "Rummaging", "Untangling", "Connecting dots",
+        "Consulting the leaves", "Herding thoughts", "Dusting off neurons", "Squinting at it", "Stroking chin", "Pacing thoughtfully", "Sharpening pencils", "Reticulating splines", "Counting on fingers", "Warming up",
+        "Pruning branches", "Watering ideas", "Raking the gravel", "Composting", "Putting down roots", "Photosynthesising",
+        // invented
+        "Garthing", "Thinkulating", "Ponderizing", "Cogitizing", "Mullifying", "Brainwrangling", "Noodlifying", "Thoughtsmithing", "Wonderating", "Ideafying",
+        "Bonsaiing", "Cerebrating", "Synapsing", "Percolizing", "Ruminizing", "Whirring", "Hmmming", "Deducifying",
+    ]
+    static func random() -> String { (words.randomElement() ?? "Thinking") + "…" }
 }
