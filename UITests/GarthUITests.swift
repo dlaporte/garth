@@ -110,7 +110,7 @@ final class GarthUITests: XCTestCase {
         XCTAssertTrue(app.buttons["ModelSwitcher"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["ModelSwitcher"].label.contains("Bonsai 2.5 27B"))
         app.buttons["ModelSwitcher"].tap()
-        app.buttons["Models…"].tap()
+        app.buttons["Manage Models…"].tap()
         XCTAssertTrue(app.navigationBars["Models"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Bonsai 2.5 27B"].exists)
         app.buttons["Options for Gemma 3 1B"].tap()                // per-model options

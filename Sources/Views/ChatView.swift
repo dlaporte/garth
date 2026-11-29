@@ -325,7 +325,7 @@ struct ChatView: View {
                 }
             }
             Divider()
-            Button { showModels = true } label: { Label("Models…", systemImage: "square.stack.3d.up") }
+            Button("Manage Models…") { showModels = true }      // no icon: the system places it apart from the tick on the chosen model
         } label: {
             HStack(spacing: 4) {
                 Text(library.active?.name ?? "No model").font(.headline).lineLimit(1)
