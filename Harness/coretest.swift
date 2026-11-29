@@ -206,6 +206,20 @@ import Foundation
         let bestSmall = FitEstimator.bestContext(modelBytes: 800_000_000, mmprojBytes: 0, trainedContext: 8192, info: nil, parameterCount: nil, budget: budget)
         check("bestContext", best27 == 16384 && best12 == 4096 && bestSmall == 8192, "27B \(best27), 12 GB \(best12), small trained-8k \(bestSmall)")
 
+        // Other iPhones, simulated: the same estimate with a smaller graphics budget. Not a test on those phones.
+        for gb in [4, 6, 8] {
+            let b = DeviceBudget(gpuBytes: Int64(gb) << 30)
+            let row = [("0.8 GB", 800_000_000, 0), ("2.5 GB", 2_500_000_000, 0), ("5.0 GB", 5_000_000_000, 0), ("6.0 + 0.6 GB", Int(model), 629_000_000)].map { name, bytes, proj -> String in
+                let c = FitEstimator.bestContext(modelBytes: Int64(bytes), mmprojBytes: Int64(proj), trainedContext: 131072, info: nil, parameterCount: nil, budget: b, compact: false)
+                let e = FitEstimator.estimate(modelBytes: Int64(bytes), mmprojBytes: Int64(proj), context: c, info: nil, parameterCount: nil, budget: b, compact: false)
+                return "\(name): \(e.level.rawValue) at \(c / 1024)K (\(Int(Double(e.totalBytes) / Double(b.gpuBytes) * 100))%)"
+            }.joined(separator: " | ")
+            print("simulated \(gb) GB graphics budget -> \(row)")
+        }
+        let small = DeviceBudget(gpuBytes: 4 << 30)
+        check("a 6.6 GB model is refused on a 4 GB budget", FitEstimator.estimate(modelBytes: model, mmprojBytes: 629_000_000, context: 4096, info: nil, parameterCount: nil, budget: small).level == .wontFit)
+        check("a 0.8 GB model runs well on a 4 GB budget", FitEstimator.estimate(modelBytes: 800_000_000, mmprojBytes: 0, context: 4096, info: nil, parameterCount: nil, budget: small).level == .runsWell)
+
         // a models.json written before per-model options existed must still load
         let old = #"{"id":"g.gguf","kind":"gguf","name":"Gemma 3 4B","file":"g.gguf","bytes":2489757856,"mmprojBytes":0,"quant":"Q4_K_M","format":"template","supportsTools":true,"supportsThinking":false,"parameterCount":3880263168}"#
         let dec = try? JSONDecoder().decode(ModelRef.self, from: Data(old.utf8))

@@ -114,7 +114,9 @@ final class ModelLibrary: ObservableObject {
             ((try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey])) ?? []).filter(keep)
                 .reduce(Int64(0)) { $0 + Int64((try? $1.resolvingSymlinksInPath().resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
         }
-        return (size(ChatStore.documents) { $0.pathExtension.lowercased() == "gguf" }, size(ChatStore.shared.cacheDir) { _ in true })
+        // the listed models as listed (so the total matches the rows above), plus the small titling model, which is not listed
+        let listed = models.filter { $0.kind == .gguf }.reduce(Int64(0)) { $0 + $1.bytes + $1.mmprojBytes }
+        return (listed + size(ChatStore.documents) { $0.lastPathComponent == Titler.file }, size(ChatStore.shared.cacheDir) { _ in true })
     }
 
     private func reapLoadMarker() {
@@ -333,6 +335,7 @@ final class ModelLibrary: ObservableObject {
     /// Fixes that ship with the app. A remote list can extend these without an update (Settings > Models).
     static let builtInProfiles: [ModelProfile] = [
         ModelProfile(match: "bonsai-2\\.5", format: .bonsai, note: "Hand-tuned prompt format and saved system-prompt snapshot."),
+        ModelProfile(match: "lfm2[- ]2\\.6b", tools: false, note: "Chat only: given tools it looks up the calendar before plain questions (3 of 8 when tested)."),
         ModelProfile(match: "llama[- ]3\\.2", tools: false, note: "Chat only: given tools it calls one for every question, and often writes the call as plain text."),
     ]
 

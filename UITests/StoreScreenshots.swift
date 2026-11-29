@@ -10,7 +10,7 @@ final class StoreScreenshots: XCTestCase {
 
     private func launch(_ env: [String: String]) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchEnvironment = ["GARTH_RESET": "1"].merging(env) { _, new in new }
+        app.launchEnvironment = ["GARTH_RESET": "1", "GARTH_MOCK_MEM": "73"].merging(env) { _, new in new }
         app.launch()
         return app
     }

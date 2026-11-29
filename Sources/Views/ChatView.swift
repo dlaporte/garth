@@ -260,7 +260,7 @@ struct ChatView: View {
                 if let s = session.messages.last(where: { $0.stats != nil })?.stats {
                     ContextGauge(used: s.contextUsed, size: s.contextSize)
                 }
-                if library.active?.kind == .gguf, engine.memoryMB > 0 { MemoryGauge() }
+                if library.active?.kind == .gguf, engine.memoryMB > 0 || MemoryGauge.staged { MemoryGauge() }
             }
         }
         .padding(.horizontal).padding(.top, 8).padding(.bottom, 8)
@@ -414,7 +414,7 @@ struct ContextGauge: View {
             GaugeDetail(title: "Context window", rows: size > 0
                         ? [("Used", "\(used.formatted()) of \(size.formatted()) tokens"), ("Left", "\(max(0, size - used).formatted()) tokens")]
                         : [("Used", "\(used.formatted()) tokens")],
-                        note: "How much of the conversation the model can still see. As it fills, the oldest messages leave the window; whether they are compacted into a summary first is set in the model's options.")
+                        note: "How much of the conversation the model can still see. As it fills, the oldest messages leave the window; whether they are compacted into a summary first is set in Settings.")
         }
         .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
         .accessibilityLabel(size > 0 ? "Context \(Int((fraction * 100).rounded())) percent full, \(used) of \(size) tokens" : "\(used) tokens used")
@@ -465,6 +465,9 @@ struct MemoryGauge: View {
         let cap = Double(gpu?.recommendedMaxWorkingSetSize ?? 0)
         return Reading(app: used / (used + free), graphics: cap > 0 ? min(1, Double(gpu?.currentAllocatedSize ?? 0) / cap) : 0)
     }
+
+    /// Test hook GARTH_MOCK_MEM: a staged reading, also shown with the mock engine (store screenshots).
+    static let staged = ProcessInfo.processInfo.environment["GARTH_MOCK_MEM"] != nil
 
     /// Graphics memory this app holds now, in MB. 0 where the system does not say.
     static func graphicsMB() -> Int { Int((gpu?.currentAllocatedSize ?? 0) >> 20) }

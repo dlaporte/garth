@@ -148,7 +148,7 @@ final class ChatSession: ObservableObject, Identifiable {
         // The summary goes last, so the instructions before it stay in the model's memory when it changes.
         let system = app.systemPrompt(for: persona) + (summary.isEmpty ? "" : "\n\nEarlier in this conversation (a summary of messages you can no longer see):\n" + summary)
         let tools = app.tools(for: model)
-        let summarises = model.kind == .gguf && (model.summarise ?? true)
+        let summarises = model.kind == .gguf && settings.autoCompact
         let sampling = app.library.sampling(for: model, maxTokens: settings.maxTokens)
         meta.modelName = model.name; meta.modelID = model.id
         speakStream = speak

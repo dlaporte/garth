@@ -45,6 +45,7 @@ enum ModelCatalog {
         Verified(repo: "unsloth/Qwen3-1.7B-GGUF", file: "Qwen3-1.7B-Q4_K_M.gguf", sha256: "b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897", tools: true, vision: false),
         Verified(repo: "unsloth/SmolLM3-3B-GGUF", file: "SmolLM3-3B-Q4_K_M.gguf", sha256: "4de907d2d388a5508fb7cb443a06effe14cce3518b0a78d3bdd9e74d9edce989", tools: false, vision: false),
         Verified(repo: "prism-ml/Ternary-Bonsai-2-9B-gguf", file: "Ternary-Bonsai-2-9B-PTQ1_0.gguf", sha256: "3561df7ac7d26a71ffa991ac2db740b10841c3a350aa2676ccd3ff5d428b4e8b", tools: true, vision: true),
+        Verified(repo: "LiquidAI/LFM2-2.6B-GGUF", file: "LFM2-2.6B-Q4_K_M.gguf", sha256: "384bc877b6c37064982f96885bef69e4475919f5969218ed4e3b9399ae0340df", tools: false, vision: false),
         Verified(repo: "unsloth/Llama-3.2-3B-Instruct-GGUF", file: "Llama-3.2-3B-Instruct-Q4_K_M.gguf", sha256: "6c99cc00ae910f6a532a80022cb4bc1939094527a089c29294b841c0bd87f74d", tools: false, vision: false),
         Verified(repo: "unsloth/Ministral-3-3B-Instruct-2512-GGUF", file: "Ministral-3-3B-Instruct-2512-Q4_K_M.gguf", sha256: "fd46fc371ff0509bfa8657ac956b7de8534d7d9baaa4947975c0648c3aa397f4", tools: true, vision: true),
         Verified(repo: "unsloth/Phi-4-mini-instruct-GGUF", file: "Phi-4-mini-instruct-Q4_K_M.gguf", sha256: "88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a", tools: false, vision: false),

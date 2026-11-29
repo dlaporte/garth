@@ -33,6 +33,7 @@ struct AppSettings: Codable, Equatable {
     var speechRate: Float = 0.5
     var voiceID: String?
     var haptics = true
+    var autoCompact = true          // when a chat nearly fills the context window, summarise the older messages before they leave it
     var defaultPersona = Persona.defaults[0].id
     var profilesURL: String?        // optional list of per-model fixes (see ModelProfile)
 
@@ -53,6 +54,7 @@ struct AppSettings: Codable, Equatable {
         speechRate = (try? c.decode(Float.self, forKey: .speechRate)) ?? speechRate
         voiceID = try? c.decode(String.self, forKey: .voiceID)
         haptics = (try? c.decode(Bool.self, forKey: .haptics)) ?? haptics
+        autoCompact = (try? c.decode(Bool.self, forKey: .autoCompact)) ?? autoCompact
         defaultPersona = (try? c.decode(UUID.self, forKey: .defaultPersona)) ?? defaultPersona
         profilesURL = try? c.decode(String.self, forKey: .profilesURL)
     }

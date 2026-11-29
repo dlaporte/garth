@@ -39,7 +39,10 @@ struct SettingsView: View {
                     Picker("Max reply length", selection: $app.settings.maxTokens) {
                         Text("Short (512)").tag(512); Text("Medium (1024)").tag(1024); Text("Long (2048)").tag(2048); Text("Very long (4096)").tag(4096)
                     }
-                } header: { Text("Replies") }
+                    Toggle("Auto-compact", isOn: $app.settings.autoCompact)
+                } header: { Text("Replies") } footer: {
+                    Text("Auto-compact: when a chat nearly fills the model's context window, the model summarises the older messages before they leave it. Off, they are simply dropped.")
+                }
 
                 Section {
                     Toggle(isOn: $app.settings.tools.calendar) { Label("Calendar", systemImage: "calendar") }
