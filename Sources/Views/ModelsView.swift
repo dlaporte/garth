@@ -551,7 +551,7 @@ struct RepoView: View {
                     if choices.isEmpty { Text("No single-file GGUF models in this repository.").foregroundStyle(.secondary) }
                     ForEach(choices, id: \.model.name) { c in choiceRow(c, repo: repo, recommended: c.model.name == best?.model.name) }
                 } header: { Text("Files") } footer: {
-                    Text("Smaller files are faster and lighter; larger ones answer better. \"Tight\" models load but leave little room, so iOS may close the app during long replies. \"Verified\" files have been tested in Garth; an untested one may not load or may not use tools correctly.")
+                    Text("Smaller files are faster and lighter; larger ones answer better. \"Tight\" models load but leave little room, so iOS may close the app when the iPhone needs memory for something else. \"Verified\" files have been tested in Garth; an untested one may not load or may not use tools correctly.")
                 }
             } else if let error {
                 Section { Text(error).foregroundStyle(.orange); Button("Try again") { Task { await load() } } }
@@ -623,7 +623,7 @@ struct RepoView: View {
     /// Starts the download, after a yes when there is a known risk to it.
     private func download(_ c: HFModelChoice, repo: HFRepo, fit: FitLevel, verified: Bool) {
         var risks: [String] = []
-        if fit == .tight { risks.append("It leaves little memory to spare on this iPhone, so iOS may close Garth during long replies.") }
+        if fit == .tight { risks.append("It leaves little memory to spare on this iPhone, so iOS may close Garth when the iPhone needs memory for something else.") }
         if fit == .wontFit { risks.append("It looks too large for this iPhone, though its details could not be checked. If so, it will not load.") }
         if !verified { risks.append("This file has not been tested in Garth: it may not load, or may not use tools correctly.") }
         if risks.isEmpty { library.download(c, repo: repo) } else { caution = risks.joined(separator: "\n\n"); asking = c }
