@@ -80,25 +80,42 @@ AI,chat,offline,private,local,LLM,assistant,on-device,GGUF,model,voice,bonsai,ge
 Uses only the encryption built into iOS (HTTPS). `ITSAppUsesNonExemptEncryption` is already set to false in the build.
 
 ## Notes for App Review
-Garth is a chat app that runs language models on the device. There is no account or login.
+A screen recording made on an iPhone 18 Pro Max is attached. It starts at launch and shows downloading a model, chatting, attaching a photo, a tool in use and Settings.
 
-How to try it:
-1. On a device with Apple Intelligence switched on, Garth is usable straight away: open the app and send a message. The model named at the top of the chat is Apple's on-device model.
-2. On any device, tap the model name at the top → Models… → Discover. Garth lists open models from Hugging Face that fit the device. A small one such as "gemma 3 1b" (about 0.8 GB) downloads quickly over Wi-Fi. Tap it in Models to use it, then send a message.
-3. The Tools button under the message box turns tools on or off. Asking "remind me to water the plants" shows a tool in use (it will ask for Reminders permission).
+1. PURPOSE AND AUDIENCE
+Garth is a private AI chat assistant. The language model runs on the iPhone itself, so conversations are never sent to a server. It is for adults who want an AI assistant without an account, a subscription or their conversations leaving the device, and for people who want to try open models on their own phone. It also works with no connection once a model is downloaded.
 
-What the app downloads:
-- Model files (GGUF format) that the user chooses, from huggingface.co. These are data, not executable code; they are run by the llama.cpp library that ships inside the app.
-- One small model (about 370 MB) used only to write short titles for chats. It downloads once over Wi-Fi.
-- Each download is checked against the checksum Hugging Face publishes.
+2. HOW TO USE IT
+There is no account, login or purchase. Nothing needs to be set up beforehand.
+- Open the app, tap the model name at the top, then Manage Models… → Discover. Garth lists open models that fit the device. "Qwen3 1.7B" (about 1.1 GB) downloads quickly over Wi-Fi. Tap it to make it the active model.
+- Type a message and send it. The reply is written on the device.
+- The + button attaches a photo or file (photos need a model marked as able to see pictures, such as "Ternary Bonsai 2 4B").
+- With the Tools chip under the message box on, "remind me to water the plants tomorrow" shows a tool in use (iOS asks for Reminders permission).
+- On a device with Apple Intelligence switched on, Apple's on-device model is also listed and works without any download.
+- Settings holds instructions for how Garth answers, the switch for each tool, memories, voice and "Delete all chats".
 
-Permissions, each requested only when a feature first needs it:
-- Calendars, Reminders, Contacts, Photos, Location, Apple Music, AlarmKit: tools the model can use when the user asks for something that needs them. Each tool has its own switch in Settings.
-- Camera and Photos: attaching a picture to a message.
-- Microphone and Speech Recognition: dictation and voice mode.
-Information read by these tools is given to the on-device model to answer the user. It is not sent to the developer or any server. The optional web tools send search terms to DuckDuckGo, fetch pages the user asks about, and ask Open-Meteo for weather.
+3. EXTERNAL SERVICES
+Garth has no server of its own, no analytics and no advertising. The AI runs on the device with the open-source llama.cpp library that ships inside the app; no AI service is used.
+- huggingface.co: lists and downloads the model files (GGUF) the user chooses. These are data, not executable code. Each is checked against the checksum Hugging Face publishes. One small model (about 370 MB) is downloaded to write chat titles.
+- Apple frameworks on the device: Apple Intelligence (Foundation Models) where available, Speech, EventKit, Contacts, Photos, MusicKit, AlarmKit, Core Location.
+- Optional web tools, only when the user has them on and the model uses them: DuckDuckGo (search terms), Open-Meteo (weather for a place name), and web pages the user asks about.
+There are no authentication, payment or data providers.
 
-Other notes:
-- "Canvas" shows HTML or SVG that the model wrote, in a web view with no access to the app's data. It has no network access unless the user has turned the web tools on.
+4. REGIONS
+The app works the same in every region. It is in English. Apple Intelligence as a model choice depends on Apple's own device and region availability; every other feature is identical everywhere.
+
+5. REGULATED INDUSTRY
+Not applicable. Garth is a general-purpose assistant and is not a medical, financial, legal or other regulated service.
+
+6. USER CONTENT, ACCOUNTS, PAID CONTENT
+None of these exist. There is no account, nothing is shared between users or published, and nothing is sold in the app.
+
+PERMISSIONS, each requested only when a feature first needs it
+- Calendars, Reminders, Contacts, Photos, Location, Apple Music, AlarmKit: tools the model can use when the user asks for something that needs them. Each has its own switch in Settings → Tools.
+- Camera and Photos: attaching a picture. Microphone and Speech Recognition: dictation and voice mode.
+What these tools read is given to the on-device model to answer the user and is not sent anywhere.
+
+OTHER
+- "Canvas" shows HTML or SVG the model wrote, in a web view with no access to the app's data.
 - A garth://ask?q=… link opens a new chat with the text in the message box; it is not sent automatically.
-- The app requests the increased memory limit entitlement because large models need it.
+- The increased memory limit entitlement is requested because large models need it.
