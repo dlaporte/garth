@@ -160,18 +160,6 @@ struct ChatView: View {
                 Button { session.error = nil } label: { Image(systemName: "xmark") }.foregroundStyle(.secondary)
             }.padding(10).background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12)).padding(.horizontal).padding(.top, 6)
         }
-        if session.memoryStop {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .top) {
-                    Image(systemName: "memorychip").foregroundStyle(.orange)
-                    Text("Garth stopped this reply because the iPhone is almost out of memory. Going on would have made iOS close the app. A new chat uses the least memory; closing other apps or choosing a smaller model also helps.").font(.footnote)
-                    Spacer()
-                    Button { session.memoryStop = false } label: { Image(systemName: "xmark") }.foregroundStyle(.secondary).accessibilityLabel("Dismiss")
-                }
-                Button("Start a new chat") { NotificationCenter.default.post(name: .garthNewChat, object: nil) }
-                    .buttonStyle(.borderedProminent).controlSize(.small)
-            }.padding(10).background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12)).padding(.horizontal).padding(.top, 6)
-        }
         if readingFile {
             HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Reading scanned pages…"); Spacer() }
                 .font(.caption).foregroundStyle(.secondary).padding(.horizontal).padding(.top, 6)
@@ -441,7 +429,7 @@ struct MemoryGauge: View {
         TimelineView(.periodic(from: .now, by: 2)) { _ in
             if let r = MemoryGauge.reading() {
                 let percent = Int((r.fraction * 100).rounded())
-                let tint: Color = r.fraction >= 0.93 ? .red : r.fraction >= 0.8 ? .orange : Theme.accent     // green, then orange from 80% in use, red from 93%; a reply is stopped at 97%
+                let tint: Color = r.fraction >= 0.93 ? .red : r.fraction >= 0.8 ? .orange : Theme.accent     // green, then orange from 80% in use, red from 93%
                 HStack(spacing: 4) {
                     Image(systemName: "memorychip")
                     Text("\(percent)%")
