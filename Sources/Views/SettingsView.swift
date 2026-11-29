@@ -11,7 +11,6 @@ struct SettingsView: View {
     @State private var newMemory = ""
     @State private var editing: Persona?
     @State private var confirmDelete = false
-    @State private var showToolsInfo = false
 
     var body: some View {
         NavigationStack {
@@ -36,10 +35,10 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Toggle("Auto-compact", isOn: $app.settings.autoCompact)
                     Picker("Max reply length", selection: $app.settings.maxTokens) {
                         Text("Short (512)").tag(512); Text("Medium (1024)").tag(1024); Text("Long (2048)").tag(2048); Text("Very long (4096)").tag(4096)
                     }
-                    Toggle("Auto-compact", isOn: $app.settings.autoCompact)
                     LabeledContent("Chat titles") {
                         // a plain row, not a Label: inside a form row a Label's content grew to fill the screen
                         HStack(spacing: 6) {
@@ -58,31 +57,10 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Toggle(isOn: $app.settings.tools.calendar) { Label("Calendar", systemImage: "calendar") }
-                    Toggle(isOn: $app.settings.tools.reminders) { Label("Reminders", systemImage: "checklist") }
-                    Toggle(isOn: $app.settings.tools.contacts) { Label("Contacts", systemImage: "person.crop.circle") }
-                    Toggle(isOn: $app.settings.tools.photos) { Label("Recent photos", systemImage: "photo.on.rectangle") }
-                    Toggle(isOn: $app.settings.tools.location) { Label("Location", systemImage: "location.fill") }
-                    Toggle(isOn: $app.settings.tools.imageGeneration) { Label("Image generation", systemImage: "paintbrush.pointed.fill") }
-                    Toggle(isOn: $app.settings.tools.memory) { Label("Memory", systemImage: "brain") }
-                    Toggle(isOn: $app.settings.tools.math) { Label("Calculator, units and dates", systemImage: "function") }
-                    Toggle(isOn: $app.settings.tools.chatSearch) { Label("Search past chats", systemImage: "text.magnifyingglass") }
-                    if ToolRegistry.homeAndHealthAvailable {
-                        Toggle(isOn: $app.settings.tools.home) { Label("Home devices", systemImage: "house.fill") }
-                        Toggle(isOn: $app.settings.tools.health) { Label("Health and activity", systemImage: "heart.fill") }
+                    NavigationLink { ToolsSettingsView() } label: {
+                        LabeledContent("Tools", value: "\(ToolsSettingsView.count(app.settings.tools).on) of \(ToolsSettingsView.count(app.settings.tools).all) on")
                     }
-                    Toggle(isOn: $app.settings.tools.alarms) { Label("Alarms and timers", systemImage: "alarm.fill") }
-                    Toggle(isOn: $app.settings.tools.shortcuts) { Label("Run Shortcuts", systemImage: "square.2.layers.3d") }
-                    Toggle(isOn: $app.settings.tools.messages) { Label("Message and email drafts", systemImage: "square.and.pencil") }
-                    Toggle(isOn: $app.settings.tools.music) { Label("Music", systemImage: "music.note") }
-                    Toggle(isOn: $app.settings.tools.device) { Label("iPhone status and clipboard", systemImage: "iphone") }
-                    Toggle(isOn: $app.settings.tools.web) { Label("Web search, pages and weather", systemImage: "globe") }
-                } header: { Text("Tools Garth may use") } footer: {
-                    HStack(spacing: 4) {
-                        Text("Only the web tools use the internet.")
-                        Button("About tools") { showToolsInfo = true }.font(.footnote)
-                    }
-                }
+                } footer: { Text("What Garth may use on your behalf: your calendar, reminders, the web and more.") }
 
                 if app.settings.tools.memory {
                     Section {
@@ -134,7 +112,6 @@ struct SettingsView: View {
             .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
             .sheet(isPresented: $showModels) { ModelsView() }
-            .sheet(isPresented: $showToolsInfo) { ToolsInfoView() }
             .sheet(item: $editing) { PersonaEditor(persona: $0) }
             .confirmationDialog("Delete every chat on this iPhone?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete all chats", role: .destructive) { for c in app.chats { app.delete(c) } }
@@ -277,5 +254,56 @@ struct ToolsInfoView: View {
         }
         .presentationDetents([.medium, .large])
         .tint(Theme.accent)
+    }
+}
+
+
+/// The tools Garth may use, grouped by what they touch.
+struct ToolsSettingsView: View {
+    @EnvironmentObject var app: AppModel
+    @State private var showInfo = false
+
+    /// How many tools are switched on, of those this build offers.
+    static func count(_ t: ToolToggles) -> (on: Int, all: Int) {
+        var all = [t.calendar, t.reminders, t.contacts, t.photos, t.location, t.memory, t.chatSearch, t.alarms, t.shortcuts, t.messages, t.music, t.device, t.web, t.math, t.imageGeneration]
+        if ToolRegistry.homeAndHealthAvailable { all += [t.home, t.health] }
+        return (all.filter { $0 }.count, all.count)
+    }
+
+    var body: some View {
+        Form {
+            Section("Your information") {
+                Toggle(isOn: $app.settings.tools.calendar) { Label("Calendar", systemImage: "calendar") }
+                Toggle(isOn: $app.settings.tools.reminders) { Label("Reminders", systemImage: "checklist") }
+                Toggle(isOn: $app.settings.tools.contacts) { Label("Contacts", systemImage: "person.crop.circle") }
+                Toggle(isOn: $app.settings.tools.photos) { Label("Recent photos", systemImage: "photo.on.rectangle") }
+                Toggle(isOn: $app.settings.tools.location) { Label("Location", systemImage: "location.fill") }
+                if ToolRegistry.homeAndHealthAvailable { Toggle(isOn: $app.settings.tools.health) { Label("Health and activity", systemImage: "heart.fill") } }
+            }
+            Section("What Garth remembers") {
+                Toggle(isOn: $app.settings.tools.memory) { Label("Memory", systemImage: "brain") }
+                Toggle(isOn: $app.settings.tools.chatSearch) { Label("Search past chats", systemImage: "text.magnifyingglass") }
+            }
+            Section("Actions on this iPhone") {
+                Toggle(isOn: $app.settings.tools.alarms) { Label("Alarms and timers", systemImage: "alarm.fill") }
+                Toggle(isOn: $app.settings.tools.messages) { Label("Message and email drafts", systemImage: "square.and.pencil") }
+                Toggle(isOn: $app.settings.tools.music) { Label("Music", systemImage: "music.note") }
+                Toggle(isOn: $app.settings.tools.shortcuts) { Label("Run Shortcuts", systemImage: "square.2.layers.3d") }
+                if ToolRegistry.homeAndHealthAvailable { Toggle(isOn: $app.settings.tools.home) { Label("Home devices", systemImage: "house.fill") } }
+                Toggle(isOn: $app.settings.tools.device) { Label("iPhone status and clipboard", systemImage: "iphone") }
+            }
+            Section {
+                Toggle(isOn: $app.settings.tools.web) { Label("Web search, pages and weather", systemImage: "globe") }
+                Toggle(isOn: $app.settings.tools.math) { Label("Calculator, units and dates", systemImage: "function") }
+                Toggle(isOn: $app.settings.tools.imageGeneration) { Label("Image generation", systemImage: "paintbrush.pointed.fill") }
+            } header: { Text("Knowledge and creation") } footer: {
+                HStack(spacing: 4) {
+                    Text("Only the web tools use the internet.")
+                    Button("About tools") { showInfo = true }.font(.footnote)
+                }
+            }
+        }
+        .navigationTitle("Tools").navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showInfo) { ToolsInfoView() }
     }
 }

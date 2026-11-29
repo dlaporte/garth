@@ -144,12 +144,17 @@ final class GarthUITests: XCTestCase {
         editor.tap(); editor.typeText("You are a chef.")
         app.buttons["Save"].tap()
         XCTAssertTrue(app.staticTexts["Chef"].waitForExistence(timeout: 5))
-        for _ in 0..<3 where !app.buttons["Delete all chats"].isHittable { list.swipeUp() }
+        for _ in 0..<8 where !app.buttons["Delete all chats"].isHittable { list.swipeDown() }
         XCTAssertTrue(app.buttons["Delete all chats"].exists)
         // rows keep their normal height (the Chat titles row once grew to fill the screen)
-        let titles = app.staticTexts["Chat titles"].frame, policy = app.descendants(matching: .any)["Privacy policy"].firstMatch.frame
-        XCTAssertFalse(titles.isEmpty || policy.isEmpty)
-        XCTAssertLessThan(policy.minY - titles.maxY, 170)
+        let titles = app.staticTexts["Chat titles"].frame, delete = app.buttons["Delete all chats"].frame
+        XCTAssertFalse(titles.isEmpty || delete.isEmpty)
+        XCTAssertLessThan(delete.minY - titles.maxY, 170)
+        // tools have their own screen, grouped
+        list.staticTexts["Tools"].firstMatch.tap()        // the chat screen behind has a Tools chip too
+        XCTAssertTrue(app.staticTexts["Your information"].waitForExistence(timeout: 5) || app.staticTexts["YOUR INFORMATION"].exists)
+        XCTAssertTrue(app.switches["Calendar"].exists)
+        app.navigationBars["Tools"].buttons.firstMatch.tap()
         app.navigationBars["Settings"].buttons["Done"].tap()
     }
 
