@@ -41,6 +41,7 @@ final class ModelLibrary: ObservableObject {
         models = s.models; activeID = s.active; pending = s.pending
         scan(notify: false)       // EngineService reads this library, so it must not be touched while we are still being created
         reapLoadMarker()
+        reapLiveMarker()
         if let want = ProcessInfo.processInfo.environment["GARTH_MODEL"]?.lowercased(),       // test hook: pick the model by name
            let m = models.first(where: { $0.id.lowercased().contains(want) }) { activeID = m.id; save() }
     }
@@ -68,6 +69,25 @@ final class ModelLibrary: ObservableObject {
     nonisolated static func loadStarted(_ id: String) { if markLoads { UserDefaults.standard.set(id, forKey: loadMarker) } }
     /// Also called when the app leaves the screen: iOS may then end it for reasons that have nothing to do with this model.
     nonisolated static func loadEnded() { UserDefaults.standard.removeObject(forKey: loadMarker) }
+
+    /// While Garth is on screen with a model loaded at a window above the recommended one, that model is named here.
+    /// Leaving the screen clears it. If it is still there at launch, the app was closed while in use, which is what
+    /// iOS does when memory runs out, and the user is offered the recommended window.
+    private nonisolated static let liveMarker = "session.live"
+    /// Test launches and installs end the app at any moment, which is not iOS closing it.
+    private nonisolated static let hooked = ProcessInfo.processInfo.environment.keys.contains { $0.hasPrefix("GARTH_") }
+    nonisolated static func sessionLive(_ id: String?) {
+        if let id, !hooked { UserDefaults.standard.set(id, forKey: liveMarker) } else { UserDefaults.standard.removeObject(forKey: liveMarker) }
+    }
+    /// The model that was in use, with a large window, when the app was last closed without warning.
+    @Published var closedWith: String?
+
+    private func reapLiveMarker() {
+        let staged = ProcessInfo.processInfo.environment["GARTH_CLOSED"]?.lowercased()        // test hook: as if the app had been closed while using this model
+        let id = staged.flatMap { s in models.first { $0.id.lowercased().contains(s) }?.id } ?? (ModelLibrary.hooked ? nil : UserDefaults.standard.string(forKey: ModelLibrary.liveMarker))
+        UserDefaults.standard.removeObject(forKey: ModelLibrary.liveMarker)
+        if let id, models.contains(where: { $0.id == id }) { closedWith = id; engineLog("closed while using \(id) at a large window") }
+    }
 
     private func reapLoadMarker() {
         let staged = ProcessInfo.processInfo.environment["GARTH_LOADKILLED"]       // test hook: as if this model's load had been cut short

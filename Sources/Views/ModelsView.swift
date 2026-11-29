@@ -299,8 +299,9 @@ struct ModelOptionsView: View {
                                 Text("Recommended (\(auto / 1024)K" + (choices.first { $0.size == auto }.map { " · \($0.percent)" } ?? "") + ")").tag(0)
                                 ForEach(choices, id: \.size) { c in Text("\(c.size / 1024)K · \(c.percent)").tag(c.size) }
                             }
+                            Toggle("Auto-compact", isOn: Binding(get: { m.summarise ?? true }, set: { v in var c = m; c.summarise = v ? nil : false; library.update(c) }))
                         } footer: {
-                            Text("A larger window remembers more of the conversation but uses more memory, and iOS may close Garth. Recommended is the safe choice. The percentage is the share of this iPhone's memory a size takes, photos included.")
+                            Text("A larger window remembers more of the conversation but uses more memory, and iOS may close Garth. Recommended is the safe choice. The percentage is the share of this iPhone's memory a size takes, photos included. With Auto-compact on, when the window is nearly full the model writes a summary of the older messages before they leave it, for a short pause. Off, they are simply dropped.")
                         }
                     }
                     if bonsai {

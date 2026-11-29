@@ -4,6 +4,13 @@ import SwiftUI
 struct RootView: View {
     @EnvironmentObject var app: AppModel
     @State private var current: ConversationMeta?
+    @ObservedObject private var library = ModelLibrary.shared
+    /// The model to ask about after an unexpected close: only when it still has a window above the recommended one.
+    private var closedModel: ModelRef? {
+        guard let id = library.closedWith, let m = library.models.first(where: { $0.id == id }), let c = m.context,
+              c > EngineService.shared.automaticContext(for: m) else { return nil }
+        return m
+    }
     @State private var drawerOpen = ProcessInfo.processInfo.environment["GARTH_SCREEN"] == "drawer"
     @State private var drag: CGFloat = 0
     @State private var showSettings = ProcessInfo.processInfo.environment["GARTH_SCREEN"] == "settings"
@@ -43,6 +50,13 @@ struct RootView: View {
         .tint(Theme.accent)
         .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(isPresented: $showModels) { ModelsView() }
+        .alert("Garth was closed unexpectedly", isPresented: Binding(get: { closedModel != nil }, set: { if !$0 { app.library.closedWith = nil } }), presenting: closedModel) { m in
+            let auto = EngineService.shared.automaticContext(for: m)
+            Button("Use the recommended \(auto / 1024)K") { var c = m; c.context = nil; app.library.update(c); app.library.closedWith = nil }
+            Button("Keep \((m.context ?? auto) / 1024)K", role: .cancel) { app.library.closedWith = nil }
+        } message: { m in
+            Text("\(m.name) was using a \((m.context ?? 0) / 1024)K context window, larger than recommended for this iPhone. A large window can make iOS close Garth when memory runs short.")
+        }
         .onAppear { if current == nil { let m = app.newChat(temporary: ProcessInfo.processInfo.environment["GARTH_TEMP"] != nil); current = m; app.deleteEmptyChats(except: m.id) } }
         .onReceive(NotificationCenter.default.publisher(for: .garthNewChat)) { _ in open(app.newChat()) }
         .onChange(of: app.pendingAsk) { _, q in if q != nil { open(app.newChat()) } }

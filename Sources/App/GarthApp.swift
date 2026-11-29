@@ -47,7 +47,8 @@ struct GarthApp: App {
         .onChange(of: phase) { _, p in
             // GPU work is not allowed in the background, so wind generation down cleanly.
             if p == .background { app.stopAll(); Dictation.shared.stop(); ModelLibrary.loadEnded() }
-            if p == .active { EngineService.shared.refreshFiles(); app.prewarm(); Task { await app.titleDrafts() } }
+            if p != .active { ModelLibrary.sessionLive(nil) }       // off screen, iOS may end the app for reasons that are not this model's
+            if p == .active { EngineService.shared.refreshFiles(); app.prewarm(); EngineService.shared.markLive(); Task { await app.titleDrafts() } }
         }
     }
 }

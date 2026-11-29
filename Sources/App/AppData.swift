@@ -73,6 +73,8 @@ struct ConversationMeta: Codable, Identifiable, Equatable, Hashable {
 struct Conversation: Codable {
     var meta: ConversationMeta
     var messages: [Message] = []
+    var windowStart: Int?           // first message the model still sees; earlier ones left the context window
+    var summary: String?            // what those earlier messages said, written by the model before they left
 }
 
 extension Conversation {

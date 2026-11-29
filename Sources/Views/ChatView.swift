@@ -128,7 +128,20 @@ struct ChatView: View {
             session.send(q, attachments: atts)
             return
         }
-        if let q = app.pendingAsk { app.pendingAsk = nil; session.send(q) }
+        if let q = app.pendingAsk {
+            app.pendingAsk = nil; session.send(q)
+            // test hook: more questions (| separated), each sent when the reply before it has finished
+            if let more = ProcessInfo.processInfo.environment["GARTH_ASKS"] {
+                Task { @MainActor in
+                    for q in more.split(separator: "|") {
+                        while session.generating { try? await Task.sleep(for: .milliseconds(300)) }
+                        try? await Task.sleep(for: .milliseconds(500))
+                        session.send(String(q))
+                        try? await Task.sleep(for: .milliseconds(500))
+                    }
+                }
+            }
+        }
         if let q = app.pendingDraft { app.pendingDraft = nil; draft = q }
         if let want = ProcessInfo.processInfo.environment["GARTH_SWITCH"]?.lowercased() {   // test hook: after the first reply, switch model and ask again
             Task { @MainActor in
@@ -240,7 +253,8 @@ struct ChatView: View {
                 }
                 if let m = library.active, m.supportsTools, !ToolRegistry.specs(m.toggles(app.settings.tools)).isEmpty { Button { app.settings.toolsEnabled.toggle() } label: { Chip(icon: "wrench.and.screwdriver", text: "Tools", on: app.settings.toolsEnabled) } }
                 if session.temporary { Chip(icon: "eye.slash", text: "Temporary", on: true) }
-                if session.trimmedCount > 0 { Chip(icon: "scissors", text: "Trimmed", on: false).accessibilityLabel("Older messages trimmed from context") }
+                if session.summarised { Chip(icon: "rectangle.compress.vertical", text: "Compacted", on: false).accessibilityLabel("Older messages compacted into a summary to fit the context window") }
+                else if session.trimmedCount > 0 { Chip(icon: "scissors", text: "Trimmed", on: false).accessibilityLabel("Older messages trimmed from context") }
                 Spacer()
                 // context sits inside and memory outside, so memory does not move when a chat's first reply adds the context gauge
                 if let s = session.messages.last(where: { $0.stats != nil })?.stats {
@@ -400,7 +414,7 @@ struct ContextGauge: View {
             GaugeDetail(title: "Context window", rows: size > 0
                         ? [("Used", "\(used.formatted()) of \(size.formatted()) tokens"), ("Left", "\(max(0, size - used).formatted()) tokens")]
                         : [("Used", "\(used.formatted()) tokens")],
-                        note: "How much of the conversation the model can still see. When it fills, the oldest messages leave the window.")
+                        note: "How much of the conversation the model can still see. As it fills, the oldest messages leave the window; whether they are compacted into a summary first is set in the model's options.")
         }
         .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
         .accessibilityLabel(size > 0 ? "Context \(Int((fraction * 100).rounded())) percent full, \(used) of \(size) tokens" : "\(used) tokens used")

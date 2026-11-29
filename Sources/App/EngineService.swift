@@ -132,6 +132,13 @@ final class EngineService: ObservableObject {
         return c <= auto || contextChoices(for: m).contains { $0.size == c } ? c : auto
     }
 
+    /// Notes, while the app is on screen, that a model is loaded at a window above the recommended one (see ModelLibrary.sessionLive).
+    func markLive() {
+        guard UIApplication.shared.applicationState == .active, state == .ready, let m = library.active, m.kind == .gguf, m.id == loadedModelID,
+              loadedContext > automaticContext(for: m) else { ModelLibrary.sessionLive(nil); return }
+        ModelLibrary.sessionLive(m.id)
+    }
+
     private var loadTask: Task<Void, Error>?
 
     /// Loads (or reloads at a different context size). Safe to call before every request;
@@ -197,6 +204,7 @@ final class EngineService: ObservableObject {
                 rec.trainedContext = trained > 0 ? trained : m.trainedContext
                 rec.architecture = arch ?? m.architecture
                 rec.loadKilled = nil
+                self.markLive()
                 if let made {
                     let p = self.library.profile(for: m)
                     rec.supportsTools = p?.tools ?? made.supportsTools

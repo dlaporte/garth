@@ -62,6 +62,7 @@ struct ModelRef: Codable, Identifiable, Equatable, Hashable {
     var loads: [Int: [Int]]?
     var fewerTools: Bool?               // nil = decided by size
     var context: Int?                   // window chosen for this model; nil = automatic
+    var summarise: Bool?                // when the window fills: summarise the older messages (nil = yes) or just drop them
     var recommended: ModelSampling?     // what the model's publisher suggests, fetched from Hugging Face
     var recommendedSource: String?      // where that came from, e.g. "unsloth/Qwen3-4B-GGUF"
     var sampling: ModelSampling?        // the user's own choices; unset fields fall back to the recommendation

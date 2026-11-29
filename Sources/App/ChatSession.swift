@@ -15,6 +15,10 @@ final class ChatSession: ObservableObject, Identifiable {
     @Published var temporary = false       // not written to disk
 
     @Published private var windowStart = 0  // first message still inside the context window
+    /// What the messages before `windowStart` said, written by the model before they left its window. Empty when they were just dropped.
+    @Published private(set) var summary = ""
+    /// How full the window may get before the older half is summarised. There must still be room to write the summary.
+    nonisolated static let summariseAt = 0.8
     private var cancel = CancelToken()      // this turn's stop request
     let engine = EngineService.shared
 
@@ -26,6 +30,8 @@ final class ChatSession: ObservableObject, Identifiable {
         meta = conversation.meta
         messages = conversation.messages
         conversationID = conversation.meta.id
+        windowStart = min(max(0, conversation.windowStart ?? 0), max(0, conversation.messages.count - 1))
+        summary = windowStart > 0 ? conversation.summary ?? "" : ""
     }
 
     var persona: Persona { app.persona(meta.personaID) }
@@ -78,6 +84,7 @@ final class ChatSession: ObservableObject, Identifiable {
     private func discard(after i: Int) {
         app.store.deleteImages(of: Array(messages[(i + 1)...]))
         messages.removeSubrange((i + 1)...)
+        if windowStart > i { windowStart = 0; summary = "" }      // the chat was cut back to before the window: start it over
     }
 
     private func run(speak: Bool) {
@@ -130,7 +137,7 @@ final class ChatSession: ObservableObject, Identifiable {
     /// Writes the chat without counting it as used just now.
     func saveQuietly() {
         guard !temporary else { return }
-        app.store.saveConversation(Conversation(meta: meta, messages: messages))
+        app.store.saveConversation(Conversation(meta: meta, messages: messages, windowStart: windowStart > 0 ? windowStart : nil, summary: summary.isEmpty ? nil : summary))
         app.update(meta)
     }
 
@@ -138,8 +145,10 @@ final class ChatSession: ObservableObject, Identifiable {
         let settings = app.settings
         guard let model = app.library.active else { fail("No model is installed yet. Add one from Models."); return }
         let think = model.supportsThinking ? settings.think : .off
-        let system = app.systemPrompt(for: persona)
+        // The summary goes last, so the instructions before it stay in the model's memory when it changes.
+        let system = app.systemPrompt(for: persona) + (summary.isEmpty ? "" : "\n\nEarlier in this conversation (a summary of messages you can no longer see):\n" + summary)
         let tools = app.tools(for: model)
+        let summarises = model.kind == .gguf && (model.summarise ?? true)
         let sampling = app.library.sampling(for: model, maxTokens: settings.maxTokens)
         meta.modelName = model.name; meta.modelID = model.id
         speakStream = speak
@@ -186,11 +195,15 @@ final class ChatSession: ObservableObject, Identifiable {
                         messages[idx].content = "_(Stopped at the reply length limit before an answer. Raise \"Max reply length\" in Settings or use a lighter thinking mode.)_"
                     }
                     if stats.stop == .context {
-                        messages[idx].content += "\n\n_(The context window filled up here. Send another message to continue; older turns will be dropped.)_"
+                        messages[idx].content += "\n\n_(The context window filled up here. Send another message to continue; older messages will leave the window.)_"
                     }
                     if speak {
                         if stats.stop != .cancelled { speakNewSentences(messages[idx].content, final: true) }
                     } else if settings.autoSpeak, stats.stop != .cancelled { Speaker.shared.speak(messages[idx].content, settings: settings) }
+                    if summarises, !cut, stats.contextSize > 0, Double(stats.contextUsed) / Double(stats.contextSize) >= ChatSession.summariseAt {
+                        save()
+                        await summariseOlder(system: system, tools: tools, params: sampling)
+                    }
                     break
                 }
                 save()
@@ -302,6 +315,57 @@ final class ChatSession: ObservableObject, Identifiable {
         return tm
     }
 
+    /// Before the window fills: has the model write down what the conversation has covered, then lets the older half
+    /// leave the window. The conversation is still in the model's memory at this point, so the only wait is the writing.
+    /// The saved chat keeps every message. If this fails or is stopped, nothing changes and the older messages are
+    /// simply dropped when the window does fill.
+    private func summariseOlder(system: String, tools: [ToolSpec], params: SamplingParams) async {
+        guard let lastUser = messages.lastIndex(where: { $0.role == .user }), windowStart < lastUser else { return }
+        var next = windowStart + max(1, (lastUser - windowStart + 1) / 2)
+        while next < lastUser && messages[next].role != .user { next += 1 }
+        next = min(next, lastUser)
+        guard next > windowStart else { return }
+        phase = "Compacting earlier messages…"; progress = nil
+        let ask = Message(role: .user, content: "Before we go on, write a note for your own later reference, in under 120 words. First line: anything I asked you to remember, word for word. Then: each topic we covered and any decision or number that matters, one short line each, from the first to the latest. Include anything from an earlier summary in your instructions. Do not use any tools. Write only the note.")
+        let window = Array(messages[windowStart...]) + [ask]
+        var short = params; short.maxTokens = min(params.maxTokens, 260)
+        let store = app.store
+        let acc = RawAccumulator()
+        let onPiece: @Sendable (String) -> Void = { _ = acc.append($0) }
+        let t0 = Date()
+        do {
+            let template = EngineService.mock ? nil : engine.template
+            let stats: GenStats
+            if let template {
+                var images: [Data] = []
+                let vision = engine.visionAvailable
+                let msgs = window.map { m -> Message in
+                    var m = m
+                    m.attachments = m.attachments.filter { a in
+                        guard a.kind == .image else { return true }
+                        guard vision, m.role != .tool || template.supportsTools, let d = store.imageData(a.id) else { return false }
+                        images.append(d); return true
+                    }
+                    return m
+                }
+                stats = try await engine.generate(system: system, messages: msgs, images: images, tools: tools, thinking: false,
+                                                  stops: app.library.active.flatMap { app.library.profile(for: $0)?.stops } ?? [], params: short, cancel: cancel, onProgress: { _ in }, onPiece: onPiece)
+            } else {
+                let segments = PromptRenderer.render(system: system, tools: tools, think: .off, messages: window) { store.imageData($0.id) }
+                stats = try await engine.generate(segments: segments, genID: UUID(), params: short, cancel: cancel, onProgress: { _ in }, onPiece: onPiece)
+            }
+            let p = parser?(acc.value, false) ?? PromptRenderer.parse(raw: acc.value, thinking: false, partial: false)
+            let text = p.content.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !cancel.isCancelled, stats.stop == .eos || stats.stop == .stop, p.toolCalls.isEmpty, text.count >= 40 else {
+                engineLog("summary not used (stop=\(stats.stop.rawValue), \(text.count) chars)"); return
+            }
+            summary = text
+            windowStart = next
+            engineLog(String(format: "summary: %d messages left the window, %d chars written in %.1fs: %@", next, text.count, Date().timeIntervalSince(t0), String(text.replacingOccurrences(of: "\n", with: " ").prefix(900))))
+            saveQuietly()
+        } catch { engineLog("summary failed: \(error)") }
+    }
+
     private func fail(_ msg: String) { error = msg; engineLog("failed: " + msg) }
 
     /// Generates into messages[index], shrinking the window and retrying if the context overflows.
@@ -317,6 +381,15 @@ final class ChatSession: ObservableObject, Identifiable {
         while true {
             let window = Array(messages[windowStart..<index])
             phase = "Reading…"; progress = 0
+            // A long read with little conversation to read can only be the model's instructions: say so, since it looks like a stall.
+            if window.reduce(0, { $0 + $1.content.count }) < 2000 {
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .seconds(4))
+                    if let self, self.generating, self.phase == "Reading…", self.messages.indices.contains(index), self.messages[index].id == mid {
+                        self.phase = "Reading instructions…"
+                    }
+                }
+            }
             let acc = RawAccumulator()
             appliedLen = 0
             let onProgress: @Sendable (Double) -> Void = { p in Task { @MainActor [weak self] in self?.progress = p < 1 ? p : nil } }
@@ -407,6 +480,7 @@ final class ChatSession: ObservableObject, Identifiable {
     }
 
     var trimmedCount: Int { windowStart }
+    var summarised: Bool { windowStart > 0 && !summary.isEmpty }
 }
 
 /// Counts tool calls within one Apple turn, so text streamed before a call is not written after it.
