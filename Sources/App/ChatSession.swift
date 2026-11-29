@@ -90,7 +90,14 @@ final class ChatSession: ObservableObject, Identifiable {
             var bg = UIBackgroundTaskIdentifier.invalid
             let end = { if bg != .invalid { UIApplication.shared.endBackgroundTask(bg); bg = .invalid } }
             bg = UIApplication.shared.beginBackgroundTask { [weak self] in self?.stop(); end() }
+            // test hook: the most graphics memory held at any moment of the turn (a photo's processing can peak above where it ends)
+            let peak = ProcessInfo.processInfo.environment["GARTH_TRACE"] == nil ? nil : Task { () -> Int in
+                var top = 0
+                while !Task.isCancelled { top = max(top, MemoryGauge.graphicsMB()); try? await Task.sleep(for: .milliseconds(150)) }
+                return top
+            }
             await self.assistantLoop(speak: speak)
+            if let peak { peak.cancel(); let top = await peak.value; engineLog("memory peak: graphics \(top) MB; now " + MemoryGauge.describe()) }
             // a stopped or failed turn leaves no empty reply behind
             if let last = self.messages.last, last.role == .assistant, last.content.isEmpty, last.toolCalls.isEmpty { self.messages.removeLast() }
             self.generating = false; self.phase = ""; self.progress = nil; self.streamingID = nil

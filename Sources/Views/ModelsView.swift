@@ -295,13 +295,12 @@ struct ModelOptionsView: View {
                         let auto = EngineService.shared.automaticContext(for: m)
                         Section {
                             Picker("Context window", selection: Binding(get: { m.context ?? 0 }, set: { v in var c = m; c.context = v == 0 ? nil : v; library.update(c) })) {
-                                Text("Recommended (\(auto / 1024)K)").tag(0)
-                                ForEach(EngineService.shared.contextChoices(for: m), id: \.size) { c in
-                                    Text("\(c.size / 1024)K tokens" + (c.size > auto && c.level == .tight ? " · tight" : "")).tag(c.size)
-                                }
+                                let choices = EngineService.shared.contextChoices(for: m)
+                                Text("Recommended (\(auto / 1024)K" + (choices.first { $0.size == auto }.map { " · \($0.percent)" } ?? "") + ")").tag(0)
+                                ForEach(choices, id: \.size) { c in Text("\(c.size / 1024)K · \(c.percent)").tag(c.size) }
                             }
                         } footer: {
-                            Text("A larger window remembers more of the conversation but uses more memory, and iOS may close Garth. Recommended is the safe choice.")
+                            Text("A larger window remembers more of the conversation but uses more memory, and iOS may close Garth. Recommended is the safe choice. The percentage is the share of this iPhone's memory a size takes, photos included.")
                         }
                     }
                     if bonsai {

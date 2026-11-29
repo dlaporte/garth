@@ -80,30 +80,51 @@ final class EngineService: ObservableObject {
         return h
     }
 
-    /// The windows this model can be given on this iPhone, smallest first, each with how well it fits. Everything up to
-    /// the automatic window is offered. A larger one is offered only when the model was trained for it and the memory
-    /// estimate, made from the file's own header, says it fits: a window that cannot fit would get the app closed.
-    func contextChoices(for m: ModelRef) -> [(size: Int, level: FitLevel)] {
+    /// One window a model can be given: how much of this iPhone's memory it would take (the nearer of the two limits,
+    /// with the vision file counted), and whether that comes from a real load here or only from the estimate.
+    struct ContextChoice { var size: Int; var level: FitLevel; var share: Double; var measured: Bool
+        var percent: String { "\(measured ? "" : "about ")\(Int((share * 100).rounded()))%" } }
+
+    /// The windows this model can be given on this iPhone, smallest first. Everything up to the recommended window is
+    /// offered. A larger one is offered only when the model was trained for it and it should fit: a window that cannot
+    /// fit would get the app closed.
+    ///
+    /// Before a model has been loaded here the figure is the estimate from the file's own header. After a load, what it
+    /// really took is known, and a window is judged from that: plus the vision file, which is only loaded with the first
+    /// photo, plus the difference in cache, with a quarter added to any increase (the cache estimate ran low when checked).
+    /// The app's own memory limit is checked as well as the graphics one; whichever is nearer counts.
+    func contextChoices(for m: ModelRef) -> [ContextChoice] {
         let auto = automaticContext(for: m)
         let trained = m.trainedContext.flatMap { $0 > 0 ? $0 : nil } ?? .max
         let info = header(m), budget = Device.budget
         let estimate = { (c: Int) in FitEstimator.estimate(modelBytes: m.bytes, mmprojBytes: m.mmprojBytes, context: c, info: info, parameterCount: m.parameterCount,
                                                            budget: budget, compact: m.isBonsai ? nil : false) }
+        let appLimit = Double(Int64(footprintMB()) << 20) + Double(os_proc_available_memory())       // 0 where iOS does not say
+        let free = os_proc_available_memory() > 0
         return FitEstimator.contextSizes.compactMap { c in
-            var level = estimate(c).level
-            // Once the model has been loaded here, what it really took is known. A larger window adds only cache, so it is
-            // judged from that measurement plus the extra cache, with a quarter added: the estimate of the cache ran low when checked.
-            if let base = m.graphicsMB, let at = m.graphicsContext, info != nil {
-                let extra = Double(estimate(c).cacheBytes - estimate(at).cacheBytes) * (c > at ? 1.25 : 1)
-                let share = (Double(base) * 1_048_576 + extra) / Double(max(budget.gpuBytes, 1))
-                level = share <= FitEstimator.runsWellShare ? .runsWell : share <= FitEstimator.tightShare ? .tight : .wontFit
+            var share = Double(estimate(c).totalBytes) / Double(max(budget.gpuBytes, 1))
+            var measured = false
+            // the measured load nearest in size is the base
+            if info != nil, let (at, base) = (m.loads ?? [:]).filter({ $0.value.count == 2 }).min(by: { abs($0.key - c) < abs($1.key - c) }) {
+                // How far the cache estimate is off for this model: known once two sizes have been loaded. Until then a quarter is added to any increase.
+                var scale = c > at ? 1.25 : 1.0
+                if let (other, far) = (m.loads ?? [:]).filter({ $0.key != at && $0.value.count == 2 }).max(by: { abs($0.key - at) < abs($1.key - at) }) {
+                    let guessed = Double(estimate(other).cacheBytes - estimate(at).cacheBytes) / 1_048_576
+                    if abs(guessed) > 50 { scale = min(2, max(0.2, Double(far[0] - base[0]) / guessed)) * (c > max(at, other) ? 1.1 : 1) }
+                }
+                let change = Double(estimate(c).cacheBytes - estimate(at).cacheBytes) * scale
+                let vision = Double(m.mmprojBytes) * 1.1
+                share = (Double(base[0]) * 1_048_576 + vision + change) / Double(max(budget.gpuBytes, 1))
+                if free { share = max(share, (Double(base[1]) * 1_048_576 + vision + change) / appLimit) }
+                measured = true
             }
-            if c <= auto { return (c, min(level, .tight)) }
-            return c <= trained && info != nil && level < .wontFit ? (c, level) : nil
+            let level: FitLevel = share <= FitEstimator.runsWellShare ? .runsWell : share <= FitEstimator.tightShare ? .tight : .wontFit
+            if c <= auto { return ContextChoice(size: c, level: min(level, .tight), share: share, measured: measured) }
+            return c <= trained && info != nil && level < .wontFit ? ContextChoice(size: c, level: level, share: share, measured: measured) : nil
         }
     }
 
-    /// The window a model is loaded with: the one chosen in its options, or the automatic one. Never one that cannot fit.
+    /// The window a model is loaded with: the one chosen in its options, or the recommended one. Never one that cannot fit.
     func context(for m: ModelRef) -> Int {
         if let f = EngineService.forcedContext { return f }
         let auto = automaticContext(for: m)
@@ -125,7 +146,7 @@ final class EngineService: ObservableObject {
             return
         }
         let context = self.context(for: m)
-        engineLog("context choices for \(m.id): " + contextChoices(for: m).map { "\($0.size / 1024)K \($0.level.rawValue)" }.joined(separator: ", ") + "; using \(context / 1024)K")
+        engineLog("context choices for \(m.id): " + contextChoices(for: m).map { "\($0.size / 1024)K \($0.percent)" }.joined(separator: ", ") + "; using \(context / 1024)K")
         if state == .ready && loadedContext == context && loadedModelID == m.id { return }
         if let t = loadTask { return try await t.value }
         guard let model = library.url(for: m), FileManager.default.fileExists(atPath: model.path) else {
@@ -172,7 +193,7 @@ final class EngineService: ObservableObject {
                 var rec = self.library.models.first { $0.id == m.id } ?? m
                 rec.measuredMB = self.memoryMB
                 let graphics = MemoryGauge.graphicsMB()
-                if graphics > 0 { rec.graphicsMB = graphics; rec.graphicsContext = context }
+                if graphics > 0 { rec.loads = (rec.loads ?? [:]).merging([context: [graphics, self.memoryMB]]) { _, new in new } }
                 rec.trainedContext = trained > 0 ? trained : m.trainedContext
                 rec.architecture = arch ?? m.architecture
                 rec.loadKilled = nil

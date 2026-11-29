@@ -377,6 +377,7 @@ struct ChatView: View {
 struct ContextGauge: View {
     let used: Int
     let size: Int
+    @State private var detail = false
 
     var body: some View {
         let fraction = size > 0 ? min(1, Double(used) / Double(size)) : 0
@@ -394,8 +395,33 @@ struct ContextGauge: View {
             }
         }
         .font(.caption2.weight(.medium).monospacedDigit()).foregroundStyle(tint)
-        .accessibilityElement(children: .ignore)
+        .contentShape(Rectangle()).onTapGesture { detail = true }
+        .popover(isPresented: $detail) {
+            GaugeDetail(title: "Context window", rows: size > 0
+                        ? [("Used", "\(used.formatted()) of \(size.formatted()) tokens"), ("Left", "\(max(0, size - used).formatted()) tokens")]
+                        : [("Used", "\(used.formatted()) tokens")],
+                        note: "How much of the conversation the model can still see. When it fills, the oldest messages leave the window.")
+        }
+        .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
         .accessibilityLabel(size > 0 ? "Context \(Int((fraction * 100).rounded())) percent full, \(used) of \(size) tokens" : "\(used) tokens used")
+    }
+}
+
+/// What a gauge's number is made of, shown when it is tapped.
+struct GaugeDetail: View {
+    let title: String
+    let rows: [(String, String)]
+    let note: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.subheadline.weight(.semibold))
+            ForEach(rows, id: \.0) { r in
+                HStack { Text(r.0).foregroundStyle(.secondary); Spacer(minLength: 16); Text(r.1).monospacedDigit() }.font(.footnote)
+            }
+            Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14).frame(width: 280)
+        .presentationCompactAdaptation(.popover)
     }
 }
 
@@ -406,6 +432,16 @@ struct MemoryGauge: View {
     private static let gpu = MTLCreateSystemDefaultDevice()
 
     struct Reading { var app: Double; var graphics: Double; var fraction: Double { max(app, graphics) } }
+    @State private var detail = false
+
+    private static func rows() -> [(String, String)] {
+        let used = footprintMB(), left = Int(os_proc_available_memory() >> 20)
+        let cap = Int((gpu?.recommendedMaxWorkingSetSize ?? 0) >> 20)
+        var out: [(String, String)] = []
+        if cap > 0 { out.append(("Model (graphics)", "\(graphicsMB().formatted()) of \(cap.formatted()) MB")) }
+        if left > 0 { out.append(("App", "\(used.formatted()) of \((used + left).formatted()) MB")) }
+        return out
+    }
 
     /// Nil where the system does not say (the simulator).
     static func reading() -> Reading? {
@@ -435,7 +471,12 @@ struct MemoryGauge: View {
                     Text("\(percent)%")
                 }
                 .font(.caption2.weight(.medium).monospacedDigit()).foregroundStyle(tint)
-                .accessibilityElement(children: .ignore)
+                .contentShape(Rectangle()).onTapGesture { detail = true }
+                .popover(isPresented: $detail) {
+                    GaugeDetail(title: "Memory", rows: MemoryGauge.rows(),
+                                note: "iOS limits both. The gauge shows whichever is nearer its limit. It is set by the model and its context window, not by how long the chat is.")
+                }
+                .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
                 .accessibilityLabel("Memory \(percent) percent in use")
             }
         }
