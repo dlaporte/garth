@@ -39,7 +39,7 @@ struct ChatView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 18) {
-                        if session.messages.isEmpty { EmptyChat(persona: session.persona) }
+                        if session.messages.isEmpty { EmptyChat() }
                         if session.trimmedCount > 0 {
                             Label("Earlier messages no longer fit in the context window and are not seen by the model.", systemImage: "scissors")
                                 .font(.caption).foregroundStyle(.secondary)
@@ -103,12 +103,12 @@ struct ChatView: View {
         .onAppear {
             consumePending()
             // a fresh chat: read the instructions now, while the user is still typing
-            if session.messages.isEmpty && !session.generating { app.prewarm(persona: session.meta.personaID, force: true) }
+            if session.messages.isEmpty && !session.generating { app.prewarm(force: true) }
         }
         .onChange(of: app.settings) { old, new in
             // tools or thinking mode changed: the instructions are different, so read them again early
             guard old.tools != new.tools || old.toolsEnabled != new.toolsEnabled || old.think != new.think else { return }
-            if session.messages.isEmpty && !session.generating { app.prewarm(persona: session.meta.personaID, force: true) }
+            if session.messages.isEmpty && !session.generating { app.prewarm(force: true) }
         }
         .onChange(of: app.pendingVoice) { _, _ in consumePending() }
         .onDisappear { if dictation.listening { dictation.stop() } }
@@ -580,22 +580,12 @@ struct AttachmentChip: View {
     }
 }
 
-/// The start of a chat: the mark and the persona's name. Suggestions live under "Try asking" in the + menu.
+/// The start of a chat: the mark and the name. Suggestions live under "Try asking" in the + menu.
 struct EmptyChat: View {
-    let persona: Persona
     var body: some View {
         VStack(spacing: 18) {
-            Group {
-                if persona.id == Persona.defaults[0].id {
-                    GarthMark(size: 132)
-                } else {
-                    ZStack {
-                        Circle().fill(Theme.gradient).frame(width: 84, height: 84)
-                        Image(systemName: persona.symbol).font(.system(size: 36, weight: .semibold)).foregroundStyle(.white)
-                    }
-                }
-            }.padding(.top, 110)
-            Text(persona.name).font(.title2.bold())
+            GarthMark(size: 132).padding(.top, 110)
+            Text("Garth").font(.title2.bold())
         }.frame(maxWidth: .infinity)
     }
 }

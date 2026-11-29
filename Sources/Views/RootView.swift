@@ -39,7 +39,7 @@ struct RootView: View {
                     .gesture(dragGesture(width: width))
                     .accessibilityHidden(true)
 
-                Sidebar(current: current?.id, select: { open($0) }, newChat: { open(app.newChat(persona: $0)) },
+                Sidebar(current: current?.id, select: { open($0) }, newChat: { open(app.newChat()) },
                         newTemporary: { open(app.newChat(temporary: true)) })
                     .frame(width: width)
                     .background(Color(.secondarySystemBackground).ignoresSafeArea())   // lifts the drawer off the chat screen's black
@@ -93,7 +93,7 @@ private struct Sidebar: View {
     @EnvironmentObject var app: AppModel
     let current: UUID?
     let select: (ConversationMeta) -> Void
-    let newChat: (UUID?) -> Void
+    let newChat: () -> Void
     let newTemporary: () -> Void
     @State private var search = ""
     @State private var renaming: ConversationMeta?
@@ -128,14 +128,12 @@ private struct Sidebar: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 Menu {
-                    Section("New chat as") {
-                        ForEach(app.personas) { p in Button { newChat(p.id) } label: { Label(p.name, systemImage: p.symbol) } }
-                    }
+                    Button { newChat() } label: { Label("New chat", systemImage: "square.and.pencil") }
                     Button { newTemporary() } label: { Label("Temporary chat", systemImage: "eye.slash") }
                 } label: {
                     Image(systemName: "square.and.pencil").font(.system(size: 18, weight: .medium)).foregroundStyle(Theme.accent)
                         .frame(width: 40, height: 40).background(Color(.tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
-                } primaryAction: { newChat(nil) }
+                } primaryAction: { newChat() }
                 .accessibilityLabel("New chat").accessibilityIdentifier("DrawerNewChat")
 
                 HStack(spacing: 8) {

@@ -1,26 +1,19 @@
 import Foundation
 import SwiftUI
 
-struct Persona: Codable, Identifiable, Equatable, Hashable {
+/// Personas were removed in favour of one set of instructions (2026-11-28). This remains only to carry an older
+/// install's chosen persona over as those instructions.
+struct LegacyPersona: Codable {
     var id = UUID()
-    var name: String
-    var symbol: String
     var prompt: String
-    var builtIn = false
-
-    static let defaults: [Persona] = [
-        Persona(id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!, name: "Garth", symbol: "leaf.fill",
-                prompt: "You are Garth, a thoughtful assistant that runs entirely on this iPhone. Be accurate, warm and concise. Use Markdown when it helps.", builtIn: true),
-        Persona(id: UUID(uuidString: "00000000-0000-0000-0000-000000000002")!, name: "Coder", symbol: "chevron.left.forwardslash.chevron.right",
-                prompt: "You are an expert software engineer. Give correct, idiomatic code in fenced blocks with the language named, then a brief explanation. Point out edge cases.", builtIn: true),
-        Persona(id: UUID(uuidString: "00000000-0000-0000-0000-000000000003")!, name: "Writer", symbol: "pencil.line",
-                prompt: "You are a skilled editor and writing partner. Improve clarity, rhythm and tone while keeping the author's voice. Explain notable changes briefly.", builtIn: true),
-        Persona(id: UUID(uuidString: "00000000-0000-0000-0000-000000000004")!, name: "Tutor", symbol: "graduationcap.fill",
-                prompt: "You are a patient tutor. Explain step by step with simple examples, check understanding with a short question, and adapt to the learner's level.", builtIn: true),
-        Persona(id: UUID(uuidString: "00000000-0000-0000-0000-000000000005")!, name: "Translator", symbol: "globe",
-                prompt: "You are a translator. Translate the user's text into the language they ask for (default: English), preserving meaning and tone. Add a short note only when a phrase is ambiguous.", builtIn: true),
-        Persona(id: UUID(uuidString: "00000000-0000-0000-0000-000000000006")!, name: "Brief", symbol: "bolt.fill",
-                prompt: "Answer in as few words as possible. No preamble, no caveats unless essential.", builtIn: true),
+    static let garth = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+    /// The built-in ones an older install could have chosen as its default.
+    static let builtIn: [UUID: String] = [
+        UUID(uuidString: "00000000-0000-0000-0000-000000000002")!: "You are an expert software engineer. Give correct, idiomatic code in fenced blocks with the language named, then a brief explanation. Point out edge cases.",
+        UUID(uuidString: "00000000-0000-0000-0000-000000000003")!: "You are a skilled editor and writing partner. Improve clarity, rhythm and tone while keeping the author's voice. Explain notable changes briefly.",
+        UUID(uuidString: "00000000-0000-0000-0000-000000000004")!: "You are a patient tutor. Explain step by step with simple examples, check understanding with a short question, and adapt to the learner's level.",
+        UUID(uuidString: "00000000-0000-0000-0000-000000000005")!: "You are a translator. Translate the user's text into the language they ask for (default: English), preserving meaning and tone. Add a short note only when a phrase is ambiguous.",
+        UUID(uuidString: "00000000-0000-0000-0000-000000000006")!: "Answer in as few words as possible. No preamble, no caveats unless essential.",
     ]
 }
 
@@ -34,7 +27,10 @@ struct AppSettings: Codable, Equatable {
     var voiceID: String?
     var haptics = true
     var autoCompact = true          // when a chat nearly fills the context window, summarise the older messages before they leave it
-    var defaultPersona = Persona.defaults[0].id
+    /// What Garth is told about how to behave, in every chat. Nil is the standard text below.
+    var instructions: String?
+    static let defaultInstructions = "You are Garth, a thoughtful assistant that runs entirely on this iPhone. Be accurate, warm and concise. Use Markdown when it helps."
+    var defaultPersona: UUID?       // from before personas were removed; read once to carry the choice over
     var profilesURL: String?        // optional list of per-model fixes (see ModelProfile)
 
     init() {}
@@ -55,7 +51,8 @@ struct AppSettings: Codable, Equatable {
         voiceID = try? c.decode(String.self, forKey: .voiceID)
         haptics = (try? c.decode(Bool.self, forKey: .haptics)) ?? haptics
         autoCompact = (try? c.decode(Bool.self, forKey: .autoCompact)) ?? autoCompact
-        defaultPersona = (try? c.decode(UUID.self, forKey: .defaultPersona)) ?? defaultPersona
+        defaultPersona = try? c.decode(UUID.self, forKey: .defaultPersona)
+        instructions = try? c.decode(String.self, forKey: .instructions)
         profilesURL = try? c.decode(String.self, forKey: .profilesURL)
     }
 }
@@ -64,7 +61,7 @@ struct ConversationMeta: Codable, Identifiable, Equatable, Hashable {
     var id = UUID()
     var title = "New chat"
     var updated = Date()
-    var personaID: UUID
+    var personaID: UUID?            // from before personas were removed; unused
     var pinned = false
     var preview = ""
     var modelName: String?          // the model that last answered in this chat
@@ -203,7 +200,6 @@ final class AppModel: ObservableObject {
     let library = ModelLibrary.shared
 
     @Published var settings: AppSettings { didSet { if settings != oldValue { store.save(settings, as: "settings.json") } } }
-    @Published var personas: [Persona] { didSet { store.save(personas.filter { !$0.builtIn }, as: "personas.json") } }
     @Published var memories: [String] { didSet { store.save(memories, as: "memories.json") } }
     @Published var chats: [ConversationMeta] { didSet { saveIndex() } }
     /// Chats that are never written to disk.
@@ -217,8 +213,16 @@ final class AppModel: ObservableObject {
     private var sessions: [UUID: ChatSession] = [:]
 
     init() {
-        settings = store.load("settings.json", as: AppSettings.self) ?? AppSettings()
-        personas = Persona.defaults + (store.load("personas.json", as: [Persona].self) ?? [])
+        var loaded = store.load("settings.json", as: AppSettings.self) ?? AppSettings()
+        // an older install's chosen persona becomes the instructions, once
+        if let old = loaded.defaultPersona {
+            if loaded.instructions == nil, old != LegacyPersona.garth {
+                loaded.instructions = LegacyPersona.builtIn[old] ?? store.load("personas.json", as: [LegacyPersona].self)?.first { $0.id == old }?.prompt
+            }
+            loaded.defaultPersona = nil
+            store.save(loaded, as: "settings.json")
+        }
+        settings = loaded
         memories = store.load("memories.json", as: [String].self) ?? []
         chats = store.load("index.json", as: [ConversationMeta].self) ?? []
         library.isReplying = { [unowned self] in anyGenerating }
@@ -249,20 +253,18 @@ final class AppModel: ObservableObject {
         }
         if env["GARTH_RESET"] != nil {   // UI tests start clean
             for c in chats { store.deleteConversation(c.id) }
-            chats = []; settings = AppSettings(); memories = []; personas = Persona.defaults
+            chats = []; settings = AppSettings(); memories = []
         }
         saveIndex()                 // property observers do not run inside init
         store.sweepImages()
     }
 
-    func persona(_ id: UUID) -> Persona { personas.first { $0.id == id } ?? Persona.defaults[0] }
-
     var sortedChats: [ConversationMeta] {
         chats.sorted { ($0.pinned ? 1 : 0, $0.updated) > ($1.pinned ? 1 : 0, $1.updated) }
     }
 
-    func newChat(persona: UUID? = nil, temporary isTemporary: Bool = false) -> ConversationMeta {
-        let m = ConversationMeta(personaID: persona ?? settings.defaultPersona)
+    func newChat(temporary isTemporary: Bool = false) -> ConversationMeta {
+        let m = ConversationMeta()
         if isTemporary { temporary.insert(m.id) }
         chats.append(m)
         if isTemporary { session(for: m).temporary = true } else { store.saveConversation(Conversation(meta: m)) }
@@ -341,15 +343,15 @@ final class AppModel: ObservableObject {
 
     /// Loads the model and reads the instructions before the user sends anything. `force` is for an empty chat
     /// that is on screen: it replaces whatever earlier conversation the model still holds.
-    func prewarm(persona id: UUID? = nil, force: Bool = false) {
-        let p = persona(id ?? settings.defaultPersona)
+    func prewarm(force: Bool = false) {
         let tools = self.tools(for: library.active)
-        EngineService.shared.prewarm(system: PromptRenderer.systemSegment(system: systemPrompt(for: p), tools: tools, think: settings.think), force: force)
+        EngineService.shared.prewarm(system: PromptRenderer.systemSegment(system: systemPrompt(), tools: tools, think: settings.think), force: force)
     }
 
-    /// System prompt = persona + stable context. Date is day-granular so the cached prefix survives the day.
-    func systemPrompt(for persona: Persona) -> String {
-        var s = persona.prompt
+    /// System prompt = the user's instructions + stable context. Date is day-granular so the cached prefix survives the day.
+    func systemPrompt() -> String {
+        let own = settings.instructions?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        var s = own.isEmpty ? AppSettings.defaultInstructions : own
         let f = DateFormatter(); f.dateFormat = "EEEE, MMMM d, yyyy"
         s += "\n\nToday is \(f.string(from: Date())). The user's time zone is \(TimeZone.current.identifier) and locale is \(Locale.current.identifier)."
         if settings.toolsEnabled && settings.tools.memory && !memories.isEmpty {

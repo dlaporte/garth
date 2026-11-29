@@ -131,19 +131,25 @@ final class GarthUITests: XCTestCase {
         XCTAssertTrue(app.buttons["ModelSwitcher"].label.contains("Bonsai 2.5 27B"))
     }
 
-    func testSettingsAndPersona() {
+    func testSettings() {
         app.buttons["Settings"].tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
         let list = app.collectionViews.element(boundBy: app.collectionViews.count - 1)
-        for _ in 0..<10 where !app.buttons["New persona"].isHittable { list.swipeUp() }
-        app.buttons["New persona"].tap()
-        let name = app.textFields["Name"]
-        XCTAssertTrue(name.waitForExistence(timeout: 5))
-        name.tap(); name.typeText("Chef")
+        // one set of instructions, in place of personas
+        list.staticTexts["Instructions"].firstMatch.tap()
         let editor = app.textViews.firstMatch
-        editor.tap(); editor.typeText("You are a chef.")
-        app.buttons["Save"].tap()
-        XCTAssertTrue(app.staticTexts["Chef"].waitForExistence(timeout: 5))
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        editor.tap(); editor.typeText(" Always answer as a chef.")
+        app.navigationBars["Instructions"].buttons.firstMatch.tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Your own' OR value CONTAINS 'Your own'")).firstMatch.waitForExistence(timeout: 5))
+        // memory has its own screen
+        list.staticTexts["Memory"].firstMatch.tap()
+        let add = app.textFields["Add something to remember"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.tap(); add.typeText("I like tea")
+        app.buttons["Add"].tap()
+        XCTAssertTrue(app.staticTexts["I like tea"].waitForExistence(timeout: 3))
+        app.navigationBars["Memory"].buttons.firstMatch.tap()
         for _ in 0..<8 where !app.buttons["Delete all chats"].isHittable { list.swipeDown() }
         XCTAssertTrue(app.buttons["Delete all chats"].exists)
         // rows keep their normal height (the Chat titles row once grew to fill the screen)

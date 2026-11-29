@@ -34,8 +34,6 @@ final class ChatSession: ObservableObject, Identifiable {
         summary = windowStart > 0 ? conversation.summary ?? "" : ""
     }
 
-    var persona: Persona { app.persona(meta.personaID) }
-
     func save() {
         meta.updated = Date()
         if let last = messages.last(where: { !$0.content.isEmpty }) { meta.preview = String(last.content.prefix(120)) }
@@ -145,7 +143,7 @@ final class ChatSession: ObservableObject, Identifiable {
         let settings = app.settings
         guard let model = app.library.active else { fail("No model is installed yet. Add one from Models."); return }
         let think = model.supportsThinking ? settings.think : .off
-        let system = app.systemPrompt(for: persona)
+        let system = app.systemPrompt()
         let tools = app.tools(for: model)
         let summarises = model.kind == .gguf && settings.autoCompact
         let sampling = app.library.sampling(for: model, maxTokens: settings.maxTokens)

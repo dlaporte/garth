@@ -48,7 +48,7 @@ MORE
 • Attach photos and documents and ask about them, with models that can see images
 • Voice mode and dictation
 • Canvas: preview web pages and drawings the model writes
-• Personas for different kinds of conversation
+• Your own standing instructions for how Garth answers
 • Thinking mode for harder questions
 • Temporary chats that are never saved
 

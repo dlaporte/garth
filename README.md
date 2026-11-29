@@ -10,7 +10,7 @@ switched on, by the web tools (see "Local only" below).
   memory, system-prompt state cache, vision via mtmd), `PromptRenderer` (the model's chat template + output parser),
   `ToolCatalog`, `ChatCore`.
 - `Sources/App/` – `EngineService` (serial queue, load/warm, mock engine for the simulator), `ChatSession` (send, tool loop,
-  context trimming), `AppData` (settings, personas, memories, JSON chat store), app entry + Shortcuts.
+  context trimming), `AppData` (settings, instructions, memories, JSON chat store), app entry + Shortcuts.
 - `Sources/Tools/` – Calendar, Reminders, Contacts, Photos, location, Image Playground, memory, web, earlier-chat
   search, calculator, alarms, Shortcuts, message drafts, music, device status. Home and Health are built only with
   the `HOMEHEALTH` flag (`project.yml`).
@@ -64,7 +64,7 @@ Launch-time test hooks (environment variables):
 ## Things worth knowing
 - 48 of the model's 64 layers keep recurrent state, so memory cannot be rewound. The engine only appends; regenerate,
   edit and trimming clear and re-read the conversation.
-- Reading is ~36 tokens/s on an iPhone 18 Pro Max and writing ~11 tokens/s. The system prompt (tools + persona, ~850 tokens)
+- Reading is ~36 tokens/s on an iPhone 18 Pro Max and writing ~11 tokens/s. The system prompt (tools + instructions, ~850 tokens)
   is read once and its state cached on disk (~200 MB per variant, newest three kept).
 - iOS limits: 6,144 MB per app (mmap'd weights are not counted) and an ~8 GB GPU working set (weights are counted).
   The context window is capped at 16K: larger ones got the app closed by iOS, because the weights are wired GPU memory.

@@ -8,8 +8,6 @@ struct SettingsView: View {
     @ObservedObject private var downloads = Downloader.shared
     @Environment(\.dismiss) private var dismiss
     @State private var showModels = false
-    @State private var newMemory = ""
-    @State private var editing: Persona?
     @State private var confirmDelete = false
 
     var body: some View {
@@ -36,6 +34,15 @@ struct SettingsView: View {
 
                 Section {
                     Toggle("Auto-compact", isOn: $app.settings.autoCompact)
+                    NavigationLink { InstructionsView() } label: {
+                        LabeledContent("Instructions", value: app.settings.instructions == nil ? "Standard" : "Your own")
+                    }
+                    NavigationLink { ToolsSettingsView() } label: {
+                        LabeledContent("Tools", value: "\(ToolsSettingsView.count(app.settings.tools).on) of \(ToolsSettingsView.count(app.settings.tools).all) on")
+                    }
+                    NavigationLink { MemorySettingsView() } label: {
+                        LabeledContent("Memory", value: !app.settings.tools.memory ? "Off" : app.memories.isEmpty ? "Nothing saved" : "\(app.memories.count) saved")
+                    }
                     Picker("Max reply length", selection: $app.settings.maxTokens) {
                         Text("Short (512)").tag(512); Text("Medium (1024)").tag(1024); Text("Long (2048)").tag(2048); Text("Very long (4096)").tag(4096)
                     }
@@ -56,22 +63,6 @@ struct SettingsView: View {
                     Text("Auto-compact: when a chat nearly fills the model's context window, the model summarises the older messages before they leave it. Off, they are simply dropped.")
                 }
 
-                Section {
-                    NavigationLink { ToolsSettingsView() } label: {
-                        LabeledContent("Tools", value: "\(ToolsSettingsView.count(app.settings.tools).on) of \(ToolsSettingsView.count(app.settings.tools).all) on")
-                    }
-                } footer: { Text("What Garth may use on your behalf: your calendar, reminders, the web and more.") }
-
-                if app.settings.tools.memory {
-                    Section {
-                        ForEach(app.memories, id: \.self) { Text($0) }.onDelete { app.memories.remove(atOffsets: $0) }
-                        HStack {
-                            TextField("Add something to remember", text: $newMemory)
-                            Button("Add") { let m = newMemory.trimmingCharacters(in: .whitespaces); if !m.isEmpty, !app.memories.contains(m) { app.memories.append(m) }; newMemory = "" }.disabled(newMemory.isEmpty)
-                        }
-                    } header: { Text("Memory") } footer: { Text("Shared with every chat. You can also say \"remember that…\" in a conversation.") }
-                }
-
                 Section("Voice") {
                     Toggle("Speak replies aloud", isOn: $app.settings.autoSpeak)
                     Picker("Voice", selection: $app.settings.voiceID) {
@@ -82,19 +73,6 @@ struct SettingsView: View {
                     }
                     VStack(alignment: .leading) { Text("Speed"); Slider(value: $app.settings.speechRate, in: 0.35...0.65) }
                 }
-
-                Section {
-                    ForEach(app.personas) { p in
-                        Button { editing = p } label: {
-                            HStack {
-                                Label(p.name, systemImage: p.symbol)
-                                Spacer()
-                                if p.id == app.settings.defaultPersona { Text("Default").font(.caption).foregroundStyle(.secondary) }
-                            }
-                        }.foregroundStyle(.primary)
-                    }
-                    Button { editing = Persona(name: "", symbol: "sparkles", prompt: "") } label: { Label("New persona", systemImage: "plus").labelStyle(RowLabelStyle()) }
-                } header: { Text("Personas") } footer: { Text("A persona is a standing instruction. To start a chat with one, touch and hold New chat in the chat list. Tap a persona here to edit it or make it the default.") }
 
                 Section {
                     Toggle("Haptics", isOn: $app.settings.haptics)
@@ -112,7 +90,6 @@ struct SettingsView: View {
             .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
             .sheet(isPresented: $showModels) { ModelsView() }
-            .sheet(item: $editing) { PersonaEditor(persona: $0) }
             .confirmationDialog("Delete every chat on this iPhone?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete all chats", role: .destructive) { for c in app.chats { app.delete(c) } }
             }
@@ -139,63 +116,32 @@ struct SettingsView: View {
     }
 }
 
-struct PersonaEditor: View {
-    @State var persona: Persona
+/// What Garth is told about how to behave, in every chat.
+struct InstructionsView: View {
     @EnvironmentObject var app: AppModel
-    @Environment(\.dismiss) private var dismiss
-    private let symbols = ["sparkles", "leaf.fill", "bolt.fill", "book.fill", "pencil.line", "globe", "graduationcap.fill", "heart.fill", "briefcase.fill", "fork.knife", "figure.run", "music.note", "gamecontroller.fill", "stethoscope", "hammer.fill", "theatermasks.fill"]
-
-    var exists: Bool { app.personas.contains { $0.id == persona.id } }
+    @State private var text = ""
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section("Name") { TextField("Name", text: $persona.name).disabled(persona.builtIn) }
-                if !persona.builtIn {
-                    Section("Icon") {
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 8), spacing: 12) {
-                            ForEach(symbols, id: \.self) { s in
-                                Image(systemName: s).frame(width: 34, height: 34)
-                                    .foregroundStyle(persona.symbol == s ? .white : .primary)
-                                    .background(persona.symbol == s ? AnyShapeStyle(Theme.gradient) : AnyShapeStyle(Color.clear), in: Circle())
-                                    .onTapGesture { persona.symbol = s }
-                            }
-                        }
-                    }
-                }
-                Section("Instructions") {
-                    TextEditor(text: $persona.prompt).frame(minHeight: 170).disabled(persona.builtIn)
-                }
-                Section {
-                    if exists {
-                        Button("Use for new chats") { app.settings.defaultPersona = persona.id; dismiss() }.disabled(app.settings.defaultPersona == persona.id)
-                        if !persona.builtIn {
-                            Button("Delete persona", role: .destructive) {
-                                app.personas.removeAll { $0.id == persona.id }
-                                if app.settings.defaultPersona == persona.id { app.settings.defaultPersona = Persona.defaults[0].id }
-                                dismiss()
-                            }
-                        }
-                    }
-                }
+        Form {
+            Section {
+                TextEditor(text: $text).frame(minHeight: 220)
+            } footer: {
+                Text("Garth reads this at the start of every chat: who it is and how it should answer. The date, your time zone and anything you asked it to remember are added for you. A change applies from the next new chat.")
             }
-            .navigationTitle(exists ? persona.name : "New persona").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
-                if !persona.builtIn {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("Save") {
-                            if let i = app.personas.firstIndex(where: { $0.id == persona.id }) { app.personas[i] = persona } else { app.personas.append(persona) }
-                            dismiss()
-                        }.disabled(persona.name.trimmingCharacters(in: .whitespaces).isEmpty || persona.prompt.trimmingCharacters(in: .whitespaces).isEmpty)
-                    }
-                }
+            Section {
+                Button("Restore the standard instructions") { text = AppSettings.defaultInstructions }
+                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines) == AppSettings.defaultInstructions)
             }
+        }
+        .navigationTitle("Instructions").navigationBarTitleDisplayMode(.inline)
+        .onAppear { text = app.settings.instructions ?? AppSettings.defaultInstructions }
+        .onDisappear {
+            let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            app.settings.instructions = t.isEmpty || t == AppSettings.defaultInstructions ? nil : t
         }
     }
 }
 
-/// Credits and licence notices for what Garth is built on.
 struct AcknowledgementsView: View {
     private static let mit = """
     Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated \
@@ -305,5 +251,29 @@ struct ToolsSettingsView: View {
         }
         .navigationTitle("Tools").navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showInfo) { ToolsInfoView() }
+    }
+}
+
+
+/// What Garth has been asked to remember, shared with every chat.
+struct MemorySettingsView: View {
+    @EnvironmentObject var app: AppModel
+    @State private var newMemory = ""
+
+    var body: some View {
+        Form {
+            if !app.settings.tools.memory {
+                Section { Text("Memory is turned off in Tools, so Garth is not using these.").font(.footnote).foregroundStyle(.secondary) }
+            }
+            Section {
+                ForEach(app.memories, id: \.self) { Text($0) }.onDelete { app.memories.remove(atOffsets: $0) }
+                HStack {
+                    TextField("Add something to remember", text: $newMemory)
+                    Button("Add") { let m = newMemory.trimmingCharacters(in: .whitespaces); if !m.isEmpty, !app.memories.contains(m) { app.memories.append(m) }; newMemory = "" }
+                        .disabled(newMemory.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            } footer: { Text("Shared with every chat. You can also say \"remember that…\" in a conversation. Swipe a line to remove it.") }
+        }
+        .navigationTitle("Memory").navigationBarTitleDisplayMode(.inline)
     }
 }
