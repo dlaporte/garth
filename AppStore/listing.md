@@ -22,40 +22,44 @@ retake them with `TEST_RUNNER_SHOTS_DIR=<folder> xcodebuild … test -only-testi
 Chat with AI models that run entirely on your iPhone. No account, no subscription, and your conversations never leave your device.
 
 ## Description
-Garth is a chat app that runs AI models on your iPhone instead of in the cloud. There is no account to create and nothing to subscribe to, and your conversations stay on your device.
+Garth runs AI models directly on your iPhone instead of in the cloud. There's no account to create, nothing to subscribe to, and your conversations stay on your device.
 
-RUNS ON YOUR IPHONE
-• Replies are generated on the phone, so Garth works without a connection once a model is installed.
-• Chats, memories and settings are stored only on your iPhone.
-• No account, no analytics, no ads.
+PRIVATE BY DESIGN
+• Replies are generated on your iPhone, so Garth works offline once a model is installed
+• Chats, memories and settings are stored only on your device
+• No account, no analytics, no ads
 
-CHOOSE YOUR MODEL
-• Garth suggests models that fit your iPhone's memory and tells you how well each will run.
-• Download open models from Hugging Face, including Ternary Bonsai 2.5 on the newest iPhones and smaller models on older ones.
-• On supported iPhones, Apple's built-in on-device model is ready with no download.
-• Each model keeps its own temperature and context window, starting from its publisher's recommended settings.
+THE RIGHT MODEL FOR YOUR IPHONE
+• Garth recommends models that fit your iPhone's memory and shows how well each will run
+• Models tested in Garth are marked Verified
+• Download open models from Hugging Face, including Ternary Bonsai 2.5 on the newest iPhones and lighter models for older ones
+• On supported iPhones, Apple's built-in on-device model is ready instantly with no download
+• Each model keeps its own temperature and context window. Garth recommends a window for your iPhone and shows how much memory each size would use
+• A memory gauge in every chat shows how close your iPhone is to its limit
 
 HELPS WITH YOUR DAY
-With your permission, Garth can use tools while it answers:
-• Read and add calendar events and reminders
-• Look up a contact, find photos, set alarms and timers
-• Do exact arithmetic, unit conversions and date maths
-• Search your earlier chats
-• Search the web, read a page or check the weather (off unless you turn it on)
-You choose which tools are available, and every one can be switched off.
+With your permission, Garth can use tools as it answers:
+• Check and add calendar events and reminders
+• Look up contacts, find photos, set alarms and timers
+• Do exact arithmetic, unit conversions and date calculations
+• Search your past chats
+• Search the web, read a page or check the weather (off by default)
 
-MORE
-• Attach photos and documents and ask about them, with models that can see images
-• Voice mode and dictation
-• Canvas: preview web pages and drawings the model writes
-• Your own standing instructions for how Garth answers
-• Thinking mode for harder questions
-• Temporary chats that are never saved
+You decide which tools Garth can use, and any of them can be turned off.
+
+AND MORE
+• Ask about photos and documents with models that can see images
+• Talk using voice mode, or dictate
+• Preview web pages and drawings the model creates
+• Write your own instructions for how Garth answers
+• Long chats are compacted automatically, so Garth keeps the thread
+• Turn on thinking mode for harder questions
+• Start a temporary chat that is never saved
 
 GOOD TO KNOW
-• Models are large downloads (from under 1 GB to about 6 GB) and are fetched over Wi-Fi.
-• Larger models need a recent iPhone. Garth only offers models that fit yours.
-• On-device models can be wrong. Check anything important.
+• Models range from under 1 GB to about 6 GB and download over Wi-Fi
+• Larger models need a recent iPhone. Garth shows which models fit yours and won't download one that can't run
+• On-device models can make mistakes, so double-check anything important
 
 Created using Bonsai by Prism ML.
 
