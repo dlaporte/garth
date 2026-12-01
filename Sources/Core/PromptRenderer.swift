@@ -40,6 +40,25 @@ enum PromptRenderer {
         return s
     }
 
+    /// Messages (in the OpenAI shape) made to alternate user and assistant. A stopped or failed reply leaves two user turns in a
+    /// row, and a chat begun with another model can leave two replies in a row; strict templates (Gemma's) refuse both outright.
+    /// Neighbours with the same role are joined, and anything before the first user turn is dropped. Tool calls and results are left alone.
+    static func alternating(_ msgs: [[String: Any]]) -> [[String: Any]] {
+        var out: [[String: Any]] = []
+        var begun = false
+        for m in msgs {
+            let role = m["role"] as? String ?? ""
+            if role == "system" { out.append(m); continue }
+            if !begun { guard role == "user" else { continue }; begun = true }
+            let plain = { (d: [String: Any]) in d["tool_calls"] == nil }
+            if let last = out.last, last["role"] as? String == role, role == "user" || (role == "assistant" && plain(last) && plain(m)),
+               let a = last["content"] as? String, let b = m["content"] as? String {
+                out[out.count - 1]["content"] = a.isEmpty || b.isEmpty ? a + b : a + "\n\n" + b
+            } else { out.append(m) }
+        }
+        return out
+    }
+
     static func userText(_ m: Message) -> String {
         var s = ""
         for a in m.attachments where a.kind == .image { _ = a; s += mediaMarker }

@@ -111,6 +111,6 @@ final class ChatTemplate: @unchecked Sendable {
                 out.append(d)
             }
         }
-        return out
+        return PromptRenderer.alternating(out)
     }
 }

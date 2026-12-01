@@ -235,6 +235,19 @@ import Foundation
         check("bonsai toggles are untouched", ModelRef(id: "b", name: "b", format: .bonsai).toggles(ToolToggles()) == ToolToggles())
         let full = ToolCatalog.specs(ToolToggles()).count, short = ToolCatalog.specs(ToolToggles().reduced).count
         check("short list is shorter and keeps calculate", short < full && ToolCatalog.specs(ToolToggles().reduced).contains { $0.name == "calculate" }, "\(short) of \(full)")
+
+        // MARK: turns handed to a chat template (no network). Strict templates such as Gemma's refuse turns that do not alternate.
+        func u(_ t: String) -> [String: Any] { ["role": "user", "content": t] }
+        func a(_ t: String) -> [String: Any] { ["role": "assistant", "content": t] }
+        func shape(_ m: [[String: Any]]) -> String { PromptRenderer.alternating(m).map { "\(($0["role"] as? String ?? "?").prefix(1)):\($0["content"] as? String ?? "")" }.joined(separator: "|") }
+        let sys: [String: Any] = ["role": "system", "content": "S"]
+        check("alternating turns are untouched", shape([sys, u("1"), a("2"), u("3")]) == "s:S|u:1|a:2|u:3")
+        check("two user turns in a row become one", shape([sys, u("1"), u("2")]) == "s:S|u:1\n\n2", shape([sys, u("1"), u("2")]))
+        check("two replies in a row become one", shape([u("1"), a("2"), a("3"), u("4")]) == "u:1|a:2\n\n3|u:4")
+        check("a reply before any user turn is dropped", shape([sys, a("0"), u("1")]) == "s:S|u:1")
+        let call: [String: Any] = ["role": "assistant", "content": "", "tool_calls": [["id": "c"]]]
+        let result: [String: Any] = ["role": "tool", "content": "r"]
+        check("tool calls and results keep their turns", shape([u("1"), call, result, a("2")]) == "u:1|a:|t:r|a:2", shape([u("1"), call, result, a("2")]))
         print(failures == 0 ? "ALL PASS" : "\(failures) FAILED")
         exit(failures == 0 ? 0 : 1)
     }
