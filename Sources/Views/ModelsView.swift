@@ -65,7 +65,7 @@ struct FitTag: View {
         let (text, color): (String, Color) = switch level {
         case .runsWell: ("Runs well", Theme.accent)
         case .tight: ("Tight", .orange)
-        case .wontFit: ("Won't fit", .red)
+        case .wontFit: ("Too large", .red)
         }
         HStack(spacing: 4) { Circle().fill(color).frame(width: 7, height: 7); Text(text) }
             .font(.caption.weight(.medium)).foregroundStyle(color)
@@ -160,8 +160,9 @@ struct ModelsView: View {
                         }
                         .buttonStyle(.plain)
                         // a model is gigabytes and slow to fetch again, so deleting asks first (and a full swipe does not do it)
-                        .swipeActions(allowsFullSwipe: false) { Button { deleting = m } label: { Label("Delete", systemImage: "trash") }.tint(.red) }
-                        .contextMenu { Button(role: .destructive) { deleting = m } label: { Label("Delete", systemImage: "trash") } }
+                        // Apple's model is part of iOS: there is nothing to delete, so it offers no delete
+                        .swipeActions(allowsFullSwipe: false) { if m.kind != .apple { Button { deleting = m } label: { Label("Delete", systemImage: "trash") }.tint(.red) } }
+                        .contextMenu { if m.kind != .apple { Button(role: .destructive) { deleting = m } label: { Label("Delete", systemImage: "trash") } } }
                     }
                 } header: { Text("On this iPhone") } footer: {
                     Text("Tap a model to use it. One model is loaded at a time; switching reloads on the next message.")
@@ -498,7 +499,7 @@ private struct DiscoverList: View {
                 }
             }
             if model.hidden > 0 || model.showAll {
-                Section { Toggle("Show models that won't fit or run (\(model.hidden))", isOn: $model.showAll) }
+                Section { Toggle("Show models that are too large or won't run (\(model.hidden))", isOn: $model.showAll) }
             }
         }
         .onAppear { if model.entries.isEmpty { model.load() } }
@@ -626,9 +627,6 @@ struct RepoView: View {
             }
             if let p = dl.progress[file] { ProgressView(value: p) }
             if let e = dl.errors[file] { Text(e).font(.caption).foregroundStyle(.orange) }
-            if runs, tooLarge, !library.models.contains(where: { $0.file == file }) {
-                Text("Too large for this iPhone's memory: loading it would make iOS close Garth.").font(.caption).foregroundStyle(.red)
-            }
         }.padding(.vertical, 2).alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
     }
 
