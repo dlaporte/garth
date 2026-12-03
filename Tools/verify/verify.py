@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Runs each candidate model through Garth in the simulator: load, plain chat, two tool calls and (with a vision file) an image.
-Usage: verify.py [--phone] [name filter]. The simulator answers whether a model works; an iPhone (GARTH_PHONE=<udid>, unlocked)
+Usage: verify.py [--phone] [name filter]. The simulator (the booted one, or GARTH_SIM=<udid>) answers whether a model works; an iPhone (GARTH_PHONE=<udid>, unlocked)
 adds whether it fits. Files are kept in ~/Library/Caches/garth-verify; results are appended to results-<where>.jsonl."""
 import json, os, re, subprocess, sys, time, urllib.request, shutil, threading
 HERE = os.path.dirname(os.path.abspath(__file__))
